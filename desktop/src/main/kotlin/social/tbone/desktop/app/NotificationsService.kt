@@ -72,6 +72,10 @@ class NotificationsService(private val core: AppCore) {
 
     private val ownEventIds = ConcurrentHashMap.newKeySet<String>()
     private val seen = ConcurrentHashMap<String, Long>()
+
+    /** True once the subscription's EOSE arrived: only then are arrivals
+     *  "live" enough to mirror to the OS notifier (F6). */
+    @Volatile private var live = false
     private var job: Job? = null
     private var subId: String? = null
 
@@ -84,6 +88,7 @@ class NotificationsService(private val core: AppCore) {
 
         ownEventIds.clear()
         seen.clear()
+        live = false
 
         subId = core.pool.subscribe(
             listOf(
@@ -109,7 +114,10 @@ class NotificationsService(private val core: AppCore) {
                         }
                     }
                     is RelayMessage.EndOfStoredEvents ->
-                        if (m.subscriptionId == subId) Log.d("Notifications", "EOSE (${_items.value.size} items)")
+                        if (m.subscriptionId == subId) {
+                            live = true
+                            Log.d("Notifications", "EOSE (${_items.value.size} items)")
+                        }
                     else -> Unit
                 }
             }
@@ -165,6 +173,32 @@ class NotificationsService(private val core: AppCore) {
         _items.value = (_items.value + item).sortedByDescending { it.createdAt }
         refreshUnread()
         fetchActorProfile(item.actors)
+        notifyOs(item)
+    }
+
+    /**
+     * F6: mirror *live* arrivals to the OS notifier. History replayed before
+     * EOSE — and anything older than two minutes — never pops a desktop
+     * notification; the inbox already records it.
+     */
+    private fun notifyOs(item: NotifItem) {
+        if (!live || !core.settings.osNotifications.value) return
+        val nowSec = System.currentTimeMillis() / 1000
+        if (item.createdAt < nowSec - 120) return
+        val body = when (item.kind) {
+            NotifKind.REPLY -> "New reply to your note"
+            NotifKind.REACTION ->
+                if (item.reaction.isNullOrBlank() || item.reaction == "+") {
+                    "New reaction to your note"
+                } else {
+                    "New reaction ${item.reaction} to your note"
+                }
+            NotifKind.REPOST -> "Your note was reposted"
+            NotifKind.QUOTE -> "Your note was quoted"
+            NotifKind.MENTION -> "You were mentioned"
+            NotifKind.VOTE -> "New vote on your poll"
+        }
+        core.notifier.notify("T-Bone Desktop", body)
     }
 
     /** Metadata lookups for notification actors, released after a short window. */

@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import social.tbone.core.Log
+import social.tbone.core.util.LinkCleaner
 import social.tbone.desktop.ui.BoneButton
 import social.tbone.desktop.ui.Type
 import social.tbone.desktop.ui.colors
@@ -24,14 +25,21 @@ import java.io.File
 object DesktopUx {
 
     fun openExternal(url: String) {
+        // F8 link cleaning at the single choke point: every browser hand-off
+        // (feed links, profile links, composer previews) passes through here.
+        val cleaned = if (url.startsWith("http://") || url.startsWith("https://")) {
+            LinkCleaner.stripTrackingParams(url)
+        } else {
+            url
+        }
         runCatching {
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-                Desktop.getDesktop().browse(java.net.URI(url))
+                Desktop.getDesktop().browse(java.net.URI(cleaned))
             } else {
                 // No registered browser (headless/server): say so instead of failing silently.
-                Log.w("DesktopUx", "no browser available to open $url")
+                Log.w("DesktopUx", "no browser available to open $cleaned")
             }
-        }.onFailure { Log.w("DesktopUx", "could not open $url: ${it.message}") }
+        }.onFailure { Log.w("DesktopUx", "could not open $cleaned: ${it.message}") }
     }
 
     /** Native "save as" dialog; returns the chosen file or null if cancelled. */
@@ -43,6 +51,21 @@ object DesktopUx {
                 java.awt.FileDialog.SAVE,
             )
             dialog.file = suggestedName
+            dialog.isVisible = true
+            val dir = dialog.directory
+            val name = dialog.file
+            if (dir == null || name == null) null else File(dir, name)
+        }.getOrNull()
+    }
+
+    /** Native "open file" dialog; returns the chosen file or null if cancelled. */
+    fun chooseOpenFile(parentTitle: String): File? {
+        return runCatching {
+            val dialog = java.awt.FileDialog(
+                null as java.awt.Frame?,
+                parentTitle,
+                java.awt.FileDialog.LOAD,
+            )
             dialog.isVisible = true
             val dir = dialog.directory
             val name = dialog.file

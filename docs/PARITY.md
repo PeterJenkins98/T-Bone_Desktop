@@ -27,6 +27,9 @@ change is in a comment at the change site.
 | Notes (encrypted) | Room + `NotesCrypto` | `core/store/NotesStore` + SQLite JDBC | **Mechanism replaced**, same crypto shape |
 | Settings | DataStore<Preferences> | `core/settings/AppSettings` over a `prefs` table | Mechanism replaced, same keys/semantics |
 | Theme / palette | Compose `BonyColors` global mutable | `ui/Theme.kt` `ThemeColors` via CompositionLocal | Mechanism replaced; values identical |
+| Encrypted backups (F3) | `backup/EncryptedBackupRepository` — TBBACKUP v1, PBKDF2-HMAC-SHA256 (600k) + AES-256-GCM, one manifest + attachment records | `core/backup/*` — **same format, byte-compatible** | Direct port; desktop DB timestamps are seconds vs Android millis, converted at the boundary. Desktop exports notes+folders (attachments/calendar are read-through and counted as skipped on import — the desktop has no such stores yet); import replaces the vault atomically in one transaction |
+| OS notifications (F6) | FCM/UnifiedPush push | `core/platform/Notifier` — Linux `notify-send` while the app runs, nothing while closed | Mechanism replaced honestly: no push server, no background daemon. Live-only (post-EOSE, ≤2 min old) so history replay never spams; governed by a Settings toggle |
+| Link cleaning (F8) | `util/LinkCleaner` strips tracker query params (UTMs, fbclid/gclid/…) | `core/util/LinkCleaner` applied in `DesktopUx.openExternal` | Direct port at the single browser-open choke point; host/path/fragment untouched |
 
 ## Key storage (the biggest honest difference)
 
@@ -60,7 +63,7 @@ installs that use it, and the Settings screen names the backend in use.
 | Feature | Status | What the user sees |
 |---|---|---|
 | **Amber (NIP-55)** external signer | Not possible — it is an Android intent/IPC contract with no desktop peer | Onboarding card present but disabled, labelled `NOT AVAILABLE`; Settings repeats it |
-| **Push notifications** (FCM | UnifiedPush) | Not implemented | In-app notification bell only; the Notifications screen says activity is "in-app only" and that nothing is sent to a notification service |
+| **Push notifications** (FCM | UnifiedPush) | Server push not implemented; no desktop equivalent exists | In-app bell, plus **0.6.4 foundations update (F6):** live activity is mirrored to OS desktop notifications (Linux `notify-send`) while the app runs, behind a Settings toggle. Nothing is notified while the app is closed — there is no push server and no background daemon |
 | **`Orbot` integration** | Not portable — Orbot is an Android app exposing a local SOCKS port | **0.6.4 foundations update:** app-managed tor process (`TorManager`, bundled mode) or user-run proxy (proxy mode), Settings probe kept. Tor-on + kill switch on (default) + no proxy answers ⇒ relays and media are **blocked**, never silently sent over the clearnet; the kill-switch-off fallback is labelled in the status row |
 | Animated (GIF) avatars | JVM image pipeline decodes a single frame | Settings states animation degrades to a still |
 | Followers count | Upstream composes it from local state + relay queries | Shown as `?` when unknown rather than inventing a number |
@@ -132,3 +135,8 @@ installs that use it, and the Settings screen names the backend in use.
   and there is no onion-only relay mode.
 - **Packaging** was validated for `.deb` on Debian-13-derived hosts; RPM/AppImage/MSI
   are not built.
+- **Backup attachments/calendar**: encrypted backups import Android vaults fully
+  for notes and folders, but attachment bytes and calendar events are validated,
+  authenticated, then skipped and counted in the import summary (and the
+  Settings message) — the desktop has no attachment/calendar stores yet.
+  Desktop-exported backups therefore contain notes and folders only.

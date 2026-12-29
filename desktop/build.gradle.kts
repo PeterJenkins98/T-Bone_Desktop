@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "social.tbone"
-version = "0.3.36-desktop.1"
+version = "0.4.0"
 
 kotlin {
     jvmToolchain(17)
@@ -69,8 +69,8 @@ compose.desktop {
                 "jdk.management",
             )
             packageName = "t-bone-desktop"
-            packageVersion = "0.3.36"
-            description = "T-Bone Desktop: privacy-first Nostr client (desktop port of T-Bone v0.3.36)"
+            packageVersion = "0.4.0"
+            description = "T-Bone Desktop: privacy-first Nostr client (Compose Multiplatform port tracking upstream T-Bone 0.6.4)"
             vendor = "T-Bone Desktop contributors"
             copyright = "MIT License. Portions Copyright (c) 2026 daomah (bony), T-Bone contributors."
             linux {

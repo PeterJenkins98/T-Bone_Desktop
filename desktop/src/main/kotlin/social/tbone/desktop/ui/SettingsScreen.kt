@@ -1,5 +1,6 @@
 package social.tbone.desktop.ui
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 import androidx.compose.foundation.background
@@ -59,6 +60,7 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
     val tor by app.settings.torEnabled.collectAsState()
     val torKill by app.settings.torKillSwitch.collectAsState()
     val torMode by app.settings.torMode.collectAsState()
+    val osNotifications by app.settings.osNotifications.collectAsState()
     val imageMode by app.settings.imageLoadMode.collectAsState()
     val avatarMode by app.settings.avatarMode.collectAsState()
     val blocked by app.settings.blockedPubkeys.collectAsState()
@@ -76,6 +78,7 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
     var pinEntry by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
     var confirmWipe by remember { mutableStateOf(false) }
+    var backupPass by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -303,6 +306,17 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
                     }
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BoneButton(if (osNotifications) "os notifications: on" else "os notifications: off", primary = osNotifications) {
+                    app.settings.setOsNotifications(!osNotifications)
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "mirror new activity to OS notifications while the app runs (no push server, nothing while closed)",
+                    style = Type.caption, color = colors.textMute,
+                )
+            }
             Spacer(Modifier.height(16.dp))
 
             // ── Account / signer ──────────────────────────────────────────────
@@ -355,13 +369,56 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
                     } else confirmWipe = true
                 }
             }
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BoneTextField(backupPass, { backupPass = it }, Modifier.width(220.dp), placeholder = "backup passphrase")
+                Spacer(Modifier.width(8.dp))
+                BoneButton("export backup") {
+                    val pass = backupPass
+                    app.scope.launch(Dispatchers.IO) {
+                        val dest = DesktopUx.chooseSaveFile("Export backup", "tbone-backup.tbbackup") ?: return@launch
+                        app.exportBackup(dest, pass).fold(
+                            onSuccess = { message = "encrypted backup exported to ${dest.name}" },
+                            onFailure = { message = "export failed: ${it.message}" },
+                        )
+                        backupPass = ""
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                BoneButton("import backup") {
+                    val pass = backupPass
+                    app.scope.launch(Dispatchers.IO) {
+                        val src = DesktopUx.chooseOpenFile("Import backup") ?: return@launch
+                        app.importBackup(src, pass).fold(
+                            onSuccess = { s ->
+                                val skipped = s.attachmentsSkipped + s.calendarEventsSkipped
+                                message = "backup imported: ${s.notesRestored} note(s), ${s.foldersRestored} folder(s)" +
+                                    if (skipped > 0) {
+                                        " (skipped $skipped attachment/calendar record(s) — not supported on desktop yet)"
+                                    } else {
+                                        ""
+                                    }
+                            },
+                            onFailure = { message = "import failed: ${it.message}" },
+                        )
+                        backupPass = ""
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Backups use the same encrypted T-Bone format as Android (notes + folders, " +
+                    "passphrase-protected) and re-encrypt under this install's key on import. " +
+                    "Import replaces the current vault.",
+                style = Type.caption, color = colors.textMute,
+            )
             Spacer(Modifier.height(16.dp))
 
             // ── About ─────────────────────────────────────────────────────────
             SectionLabel("about")
             Spacer(Modifier.height(8.dp))
             Text(
-                "T-Bone Desktop 0.3.36-desktop.1 — a Compose Multiplatform port of T-Bone v0.3.36 " +
+                "T-Bone Desktop 0.4.0 — a Compose Multiplatform port tracking upstream T-Bone 0.6.4 " +
                     "(MIT). Upstream lineage: daomah/bony → T-Bone (social.tbone) → this port.",
                 style = Type.caption, color = colors.textMute,
             )

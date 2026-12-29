@@ -93,6 +93,11 @@ class AppSettings(private val store: SettingsStore) {
     private val _torMode = MutableStateFlow(TorMode.fromPref(store.getString(KEY_TOR_MODE)))
     val torMode: StateFlow<TorMode> = _torMode.asStateFlow()
 
+    /** Show OS desktop notifications for new in-app activity (F6). Default on;
+     *  a no-op notifier is used where the platform has none. */
+    private val _osNotifications = MutableStateFlow(store.getBoolean(KEY_OS_NOTIFICATIONS, true))
+    val osNotifications: StateFlow<Boolean> = _osNotifications.asStateFlow()
+
     // ── Media ─────────────────────────────────────────────────────────────────
     private val _imageLoadMode = MutableStateFlow(ImageLoadMode.fromPref(store.getString(KEY_IMAGE_MODE)))
     val imageLoadMode: StateFlow<ImageLoadMode> = _imageLoadMode.asStateFlow()
@@ -150,6 +155,11 @@ class AppSettings(private val store: SettingsStore) {
     fun setTorMode(mode: TorMode) {
         store.putString(KEY_TOR_MODE, mode.prefValue)
         _torMode.value = mode
+    }
+
+    fun setOsNotifications(enabled: Boolean) {
+        store.putBoolean(KEY_OS_NOTIFICATIONS, enabled)
+        _osNotifications.value = enabled
     }
 
     fun setImageLoadMode(mode: ImageLoadMode) {
@@ -219,6 +229,7 @@ class AppSettings(private val store: SettingsStore) {
         const val KEY_TOR = "tor_enabled"
         const val KEY_TOR_KILL_SWITCH = "tor_kill_switch"
         const val KEY_TOR_MODE = "tor_mode"
+        const val KEY_OS_NOTIFICATIONS = "os_notifications"
         const val KEY_TOR_SET = "tor_explicitly_set"
         const val KEY_IMAGE_MODE = "image_load_mode"
         const val KEY_AVATAR_MODE = "avatar_mode"

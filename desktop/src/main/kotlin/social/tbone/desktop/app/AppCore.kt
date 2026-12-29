@@ -15,7 +15,11 @@ import social.tbone.core.Log
 import social.tbone.core.account.Account
 import social.tbone.core.signer.NostrSignerType
 import social.tbone.core.account.SigningIndicator
+import social.tbone.core.backup.BackupImportSummary
+import social.tbone.core.backup.EncryptedBackupRepository
 import social.tbone.core.net.ProxyProbe
+import social.tbone.core.platform.LinuxNotifier
+import social.tbone.core.platform.Notifier
 import social.tbone.core.net.TorManager
 import social.tbone.core.net.Transport
 import social.tbone.core.net.TransportMode
@@ -69,6 +73,12 @@ class AppCore(val dataDir: File) {
     val events = EventStore(db)
     val profiles = ProfileStore(db)
     val notes = NotesStore(db, LocalCrypto.forDatabase(db.file))
+
+    /** Encrypted backup export/import (F3, TBBACKUP-compatible). */
+    val backups = EncryptedBackupRepository(db, LocalCrypto.forDatabase(db.file))
+
+    /** OS desktop notifications (F6); no-op where the platform has none. */
+    val notifier: Notifier = LinuxNotifier.create()
 
     val signingIndicator = SigningIndicator()
 
@@ -501,6 +511,17 @@ class AppCore(val dataDir: File) {
     }
 
     /** Wipes all local data (accounts, events, notes, settings) — the duress path. */
+    /** Encrypted vault backup export (F3; TBBACKUP format, Android-compatible). */
+    suspend fun exportBackup(dest: File, passphrase: String): Result<Unit> =
+        runCatching { backups.exportTo(dest, passphrase) }
+
+    /** Encrypted vault backup import (F3). Replaces the vault wholesale, then
+     *  reloads the notes surfaces so the restored vault shows immediately. */
+    suspend fun importBackup(source: File, passphrase: String): Result<BackupImportSummary> =
+        runCatching { backups.importFrom(source, passphrase) }.also { result ->
+            if (result.isSuccess) notes.load()
+        }
+
     suspend fun wipeAll() {
         accounts.wipeAll()
         events.clear()

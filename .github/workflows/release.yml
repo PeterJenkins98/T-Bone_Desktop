@@ -1,7 +1,7 @@
 name: Release
 
 # Triggered by pushing a version tag, e.g.:
-#   git tag v0.3.36-desktop.1 && git push origin v0.3.36-desktop.1
+#   git tag v0.4.0 && git push origin v0.4.0
 #
 # Everything here runs on GitHub's own runners because `jpackage` cannot
 # cross-compile: a Linux host produces .deb/.rpm, a Windows host .msi, a macOS
@@ -67,9 +67,9 @@ jobs:
           ./gradlew :desktop:createDistributable
           APP_DIR="desktop/build/compose/binaries/main/app/t-bone-desktop"
           test -d "$APP_DIR" || { echo "app image not found at $APP_DIR"; ls desktop/build/compose/binaries/main; exit 1; }
-          tar -C "$(dirname "$APP_DIR")" -czf "t-bone-desktop_0.3.36-linux-x86_64.tar.gz" \
+          tar -C "$(dirname "$APP_DIR")" -czf "t-bone-desktop_0.4.0-linux-x86_64.tar.gz" \
               "$(basename "$APP_DIR")"
-          sha256sum "t-bone-desktop_0.3.36-linux-x86_64.tar.gz" > "t-bone-desktop-linux-x86_64.tar.gz.sha256"
+          sha256sum "t-bone-desktop_0.4.0-linux-x86_64.tar.gz" > "t-bone-desktop-linux-x86_64.tar.gz.sha256"
 
       - name: Verify the .deb is well formed
         run: |
@@ -91,7 +91,7 @@ jobs:
           path: |
             desktop/build/compose/binaries/main/deb/*.deb
             desktop/build/compose/binaries/main/rpm/*.rpm
-            t-bone-desktop_0.3.36-linux-x86_64.tar.gz
+            t-bone-desktop_0.4.0-linux-x86_64.tar.gz
             t-bone-desktop-linux-x86_64.tar.gz.sha256
 
   # ── Linux ARM64: .deb ────────────────────────────────────────────────────
@@ -213,7 +213,9 @@ jobs:
           files: dist/*
           fail_on_unmatched_files: false
           body: |
-            T-Bone Desktop — desktop port of T-Bone v0.3.36 (upstream `9c350e3c`).
+            T-Bone Desktop 0.4.0 — foundations release (Compose Multiplatform port tracking upstream T-Bone 0.6.4).
+
+            Highlights: bundled Tor with a fail-closed kill switch, Secret Service keyring storage with verified migration, Android-compatible encrypted vault backups (export/import from Settings), OS desktop notifications, and link cleaning on outbound URLs.
 
             **Verified in CI on this tag:** Linux x86_64 `.deb`, Linux ARM64 `.deb`,
             `.rpm`, and a portable `.tar.gz`.
