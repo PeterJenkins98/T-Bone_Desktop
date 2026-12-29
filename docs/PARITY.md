@@ -47,13 +47,21 @@ only decrypted into a short-lived array that is zeroed after use, and the signer
 refuses to sign after `wipe()`. Tests cover all of that
 (`KeyHandlingTest`, `LocalCrypto` self-test).
 
+**0.6.4 foundations update:** the master key now loads through a `MasterKeyStore`
+backend (`core/store/MasterKeyStore.kt`). Fresh installs on a desktop with a
+session Secret Service (gnome-keyring/KWallet via `secret-tool`) keep the key in
+the system keyring instead of a file; existing file-key installs are **never**
+switched implicitly, and file→keyring migration is an explicit, verified
+operation. The table above still describes the file backend honestly for
+installs that use it, and the Settings screen names the backend in use.
+
 ## Features that cannot exist on the desktop target
 
 | Feature | Status | What the user sees |
 |---|---|---|
 | **Amber (NIP-55)** external signer | Not possible — it is an Android intent/IPC contract with no desktop peer | Onboarding card present but disabled, labelled `NOT AVAILABLE`; Settings repeats it |
 | **Push notifications** (FCM | UnifiedPush) | Not implemented | In-app notification bell only; the Notifications screen says activity is "in-app only" and that nothing is sent to a notification service |
-| **`Orbot` integration** | Not portable — Orbot is an Android app exposing a local SOCKS port | Settings has a real `PROBE PROXY` action that tests `127.0.0.1:8118` / `9050` / `9150` and reports the truth, including "no local proxy" when none answers. Traffic is **not** silently routed or silently dropped |
+| **`Orbot` integration** | Not portable — Orbot is an Android app exposing a local SOCKS port | **0.6.4 foundations update:** app-managed tor process (`TorManager`, bundled mode) or user-run proxy (proxy mode), Settings probe kept. Tor-on + kill switch on (default) + no proxy answers ⇒ relays and media are **blocked**, never silently sent over the clearnet; the kill-switch-off fallback is labelled in the status row |
 | Animated (GIF) avatars | JVM image pipeline decodes a single frame | Settings states animation degrades to a still |
 | Followers count | Upstream composes it from local state + relay queries | Shown as `?` when unknown rather than inventing a number |
 
@@ -118,7 +126,9 @@ refuses to sign after `wipe()`. Tests cover all of that
 - **NIP-46 (NsecBunker)** signer compiles and implements the protocol, but was not
   exercised against a live bunker in this environment (no test bunker available).
   Treat it as unverified rather than working.
-- **Tor**: no bundled Tor process and no onion-only mode. The proxy setting only
-  *uses* a proxy you already run.
+- **Tor**: the app can now *manage* a tor process (bundled mode; binary from
+  `$TBONE_TOR_BIN`, `<data-dir>/tor/tor`, or PATH) behind a fail-closed kill
+  switch — but no tor binary is packaged into the `.deb` yet (packaging phase),
+  and there is no onion-only relay mode.
 - **Packaging** was validated for `.deb` on Debian-13-derived hosts; RPM/AppImage/MSI
   are not built.

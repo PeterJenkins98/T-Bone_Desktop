@@ -2,14 +2,11 @@ package social.tbone.core.store
 
 import social.tbone.core.Log
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.attribute.PosixFilePermissions
 import java.security.SecureRandom
 import java.sql.Connection
 import java.sql.DriverManager
 import java.util.concurrent.locks.ReentrantLock
 import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -233,11 +230,13 @@ class Tx internal constructor(internal val c: Connection) {
  *
  * A desktop JVM has no secure-element equivalent, so the honest comparison is:
  * Android protected note/key ciphertext with a key held in the Keystore; the
- * desktop holds the key in a 0600 file in the app's config directory, outside
- * the database. Both encrypt with AES-256-GCM with a random 12-byte IV per
- * record. The limitation (the key is a file, not hardware-backed) is documented
- * in docs/PARITY.md and surfaced in the app's settings screen rather than
- * silently claimed as equivalent.
+ * desktop holds the key via a [MasterKeyStore] backend — the system keyring
+ * (Secret Service) when available for a fresh install, otherwise a 0600 file
+ * in the app's config directory, outside the database. Both encrypt with
+ * AES-256-GCM with a random 12-byte IV per record. The limitation (no
+ * hardware-backed key on this platform) is documented in docs/PARITY.md and
+ * surfaced in the app's settings screen rather than silently claimed as
+ * equivalent.
  */
 class LocalCrypto private constructor(private val key: SecretKey) {
 
@@ -284,30 +283,18 @@ class LocalCrypto private constructor(private val key: SecretKey) {
         private const val TAG_BITS = 128
 
         /**
-         * Loads the key file next to [dbFile], creating it with 0600 permissions
-         * on first run. One key per data directory.
+         * Loads the master key for the data directory containing [dbFile]
+         * through the default backend (see [MasterKeyStores.defaultFor]):
+         * system keyring for fresh installs when available, else the 0600
+         * `storage.key` file. One key per data directory, created on first run.
          */
         fun forDatabase(dbFile: File): LocalCrypto {
-            val keyFile = File(dbFile.parentFile, "storage.key")
-            val raw: ByteArray = if (keyFile.isFile && keyFile.length() == 32L) {
-                keyFile.readBytes()
-            } else {
-                val kg = KeyGenerator.getInstance("AES")
-                kg.init(256)
-                val generated = kg.generateKey().encoded
-                keyFile.parentFile?.mkdirs()
-                keyFile.writeBytes(generated)
-                restrictPermissions(keyFile)
-                Log.i("LocalCrypto", "Generated new at-rest encryption key: ${keyFile.absolutePath}")
-                generated
-            }
-            return LocalCrypto(SecretKeySpec(raw, "AES"))
+            val dataDir = dbFile.parentFile ?: File(".")
+            return forDatabase(dbFile, MasterKeyStores.defaultFor(dataDir))
         }
 
-        private fun restrictPermissions(f: File) {
-            runCatching {
-                Files.setPosixFilePermissions(f.toPath(), PosixFilePermissions.fromString("rw-------"))
-            }.onFailure { Log.w("LocalCrypto", "could not set 0600 on ${f.name}: ${it.message}") }
-        }
+        /** As [forDatabase] with an explicit backend (used by tests). */
+        fun forDatabase(dbFile: File, store: MasterKeyStore): LocalCrypto =
+            LocalCrypto(SecretKeySpec(store.loadOrCreate(), "AES"))
     }
 }

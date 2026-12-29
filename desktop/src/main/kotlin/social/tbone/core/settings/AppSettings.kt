@@ -41,6 +41,22 @@ enum class AvatarMode(val prefValue: String, val label: String) {
 }
 
 /**
+ * Where Tor comes from when [AppSettings.torEnabled] is on. Desktop extension
+ * (upstream Android only has the on/off + kill-switch booleans, because Orbot
+ * is a separate app): BUNDLED means the app manages its own tor process;
+ * PROXY means "use a Tor the user already runs" (127.0.0.1:8118/9050/9150).
+ */
+enum class TorMode(val prefValue: String, val label: String) {
+    BUNDLED("bundled", "BUNDLED"),
+    PROXY("proxy", "PROXY"),
+    ;
+
+    companion object {
+        fun fromPref(v: String?): TorMode = entries.firstOrNull { it.prefValue == v } ?: BUNDLED
+    }
+}
+
+/**
  * Typed app settings — desktop port of upstream's `AppSettings`.
  *
  * Upstream exposed each preference as a `StateFlow` over DataStore. The port
@@ -62,6 +78,20 @@ class AppSettings(private val store: SettingsStore) {
 
     private val _torExplicitlySet = MutableStateFlow(store.getBoolean(KEY_TOR_SET, false))
     val torExplicitlySet: StateFlow<Boolean> = _torExplicitlySet.asStateFlow()
+
+    /**
+     * Upstream's `tor_kill_switch` key. On Android it defaults off and only
+     * gates the Blossom-upload preflight (its UI says so plainly). On desktop
+     * the app routes relays+media itself, so the switch is network-wide here
+     * and defaults ON: when Tor is on but no proxy answers, connecting is
+     * refused instead of silently falling back to the clearnet. Turning it
+     * off restores an explicit, labelled clearnet fallback.
+     */
+    private val _torKillSwitch = MutableStateFlow(store.getBoolean(KEY_TOR_KILL_SWITCH, true))
+    val torKillSwitch: StateFlow<Boolean> = _torKillSwitch.asStateFlow()
+
+    private val _torMode = MutableStateFlow(TorMode.fromPref(store.getString(KEY_TOR_MODE)))
+    val torMode: StateFlow<TorMode> = _torMode.asStateFlow()
 
     // ── Media ─────────────────────────────────────────────────────────────────
     private val _imageLoadMode = MutableStateFlow(ImageLoadMode.fromPref(store.getString(KEY_IMAGE_MODE)))
@@ -110,6 +140,16 @@ class AppSettings(private val store: SettingsStore) {
         store.putBoolean(KEY_TOR_SET, true)
         _torEnabled.value = enabled
         _torExplicitlySet.value = true
+    }
+
+    fun setTorKillSwitch(enabled: Boolean) {
+        store.putBoolean(KEY_TOR_KILL_SWITCH, enabled)
+        _torKillSwitch.value = enabled
+    }
+
+    fun setTorMode(mode: TorMode) {
+        store.putString(KEY_TOR_MODE, mode.prefValue)
+        _torMode.value = mode
     }
 
     fun setImageLoadMode(mode: ImageLoadMode) {
@@ -177,6 +217,8 @@ class AppSettings(private val store: SettingsStore) {
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_ACCENT_COLOR = "accent_color"
         const val KEY_TOR = "tor_enabled"
+        const val KEY_TOR_KILL_SWITCH = "tor_kill_switch"
+        const val KEY_TOR_MODE = "tor_mode"
         const val KEY_TOR_SET = "tor_explicitly_set"
         const val KEY_IMAGE_MODE = "image_load_mode"
         const val KEY_AVATAR_MODE = "avatar_mode"

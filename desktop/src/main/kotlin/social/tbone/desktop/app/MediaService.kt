@@ -82,7 +82,7 @@ class MediaService(private val core: AppCore) {
 
     private fun fetch(url: String): ByteArray {
         val bytes = social.tbone.core.net.Transport
-            .fetchBytes(core.settings.torEnabled.value, core.proxyProbe, url)
+            .fetchBytes(core.transportMode, url)
             .getOrThrow()
         runCatching {
             val f = cacheFile(url)
@@ -120,8 +120,7 @@ class MediaService(private val core: AppCore) {
     /** Saves an image to the user's chosen directory ("save image" action). */
     suspend fun saveTo(url: String, destFile: File): Result<File> = withContext(Dispatchers.IO) {
         social.tbone.core.net.Transport.download(
-            core.settings.torEnabled.value,
-            core.proxyProbe,
+            core.transportMode,
             url,
             destFile,
         )

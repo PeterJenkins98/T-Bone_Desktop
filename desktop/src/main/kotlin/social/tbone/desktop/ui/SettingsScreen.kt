@@ -35,6 +35,7 @@ import social.tbone.core.settings.ThemeMode
 import social.tbone.core.settings.ThemeMode.CREAM
 import social.tbone.core.settings.ThemeMode.DARK
 import social.tbone.core.settings.ThemeMode.LIGHT
+import social.tbone.core.settings.TorMode
 import social.tbone.desktop.app.AppCore
 import social.tbone.desktop.app.DesktopUx
 import social.tbone.desktop.app.NotifKind
@@ -56,6 +57,8 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
     val theme by app.settings.themeMode.collectAsState()
     val accent by app.settings.accentColor.collectAsState()
     val tor by app.settings.torEnabled.collectAsState()
+    val torKill by app.settings.torKillSwitch.collectAsState()
+    val torMode by app.settings.torMode.collectAsState()
     val imageMode by app.settings.imageLoadMode.collectAsState()
     val avatarMode by app.settings.avatarMode.collectAsState()
     val blocked by app.settings.blockedPubkeys.collectAsState()
@@ -150,13 +153,33 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
                 Text(transport.ifBlank { "transport unknown" }, style = Type.metaDim, color = colors.textDim)
             }
             Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BoneButton(if (torKill) "kill switch: on" else "kill switch: off", primary = torKill) {
+                    app.settings.setTorKillSwitch(!torKill)
+                }
+                Spacer(Modifier.width(10.dp))
+                BoneButton("tor source: ${torMode.label.lowercase()}") {
+                    val next = if (torMode == TorMode.BUNDLED) TorMode.PROXY else TorMode.BUNDLED
+                    app.settings.setTorMode(next)
+                    message = if (next == TorMode.BUNDLED) {
+                        "tor source: bundled (app-managed tor process)"
+                    } else {
+                        "tor source: proxy (a Tor you run yourself)"
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
             Text(
-                "Tor is a *local proxy* setting here: T-Bone Desktop routes relay and media " +
-                    "traffic through 127.0.0.1:8118 (HTTP CONNECT, no DNS leak) or 9050/9150 " +
-                    "(SOCKS) when a proxy answers. If none answers, traffic stays on the clearnet " +
-                    "and this row says so — it never claims to be anonymised when it is not.",
+                "Bundled mode starts the app's own tor process (install one via your distro, " +
+                    "e.g. `sudo apt install tor`, or drop a binary at <data-dir>/tor/tor). Proxy " +
+                    "mode uses a Tor you run: 127.0.0.1:8118 (HTTP CONNECT, no DNS leak) or " +
+                    "9050/9150 (SOCKS). With the kill switch on (default), Tor-on with no proxy " +
+                    "answering blocks relay and media traffic — it never silently falls back " +
+                    "to the clearnet. Switch it off and the status row says FALLBACK when that happens.",
                 style = Type.caption, color = colors.textMute,
             )
+            Spacer(Modifier.height(4.dp))
+            Text(app.masterKeyBackendLabel, style = Type.caption, color = colors.textMute)
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionLabel("app lock pin", Modifier.width(120.dp))

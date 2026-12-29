@@ -10,7 +10,6 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import social.tbone.core.Log
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 private const val NORMAL_CLOSURE = 1000
@@ -80,30 +79,8 @@ class RelayConnection(
     /** Sends an already-serialised NIP-01 frame. Returns false if the socket is closed. */
     fun sendRaw(json: String): Boolean = webSocket.get()?.send(json) ?: false
 
-    companion object {
-        fun defaultClient(): OkHttpClient = buildClient(useTor = false)
-
-        /**
-         * @param proxyType HTTP (preferred — no DNS leak) or SOCKS (fallback).
-         * @param torPort   Port confirmed reachable by OrbotHelper.
-         */
-        fun buildClient(
-            useTor: Boolean,
-            proxyType: java.net.Proxy.Type = java.net.Proxy.Type.HTTP,
-            torPort: Int = social.tbone.core.Tunables.TOR_HTTP_PROXY_PORT,
-        ): OkHttpClient =
-            OkHttpClient.Builder()
-                .pingInterval(30, TimeUnit.SECONDS)
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(0, TimeUnit.SECONDS) // WebSocket — no read timeout
-                .apply {
-                    if (useTor) {
-                        proxy(java.net.Proxy(
-                            proxyType,
-                            java.net.InetSocketAddress("127.0.0.1", torPort),
-                        ))
-                    }
-                }
-                .build()
-    }
+    // NOTE: OkHttp client construction used to live here as a second,
+    // Tor-aware builder duplicating Transport.buildClient — with no callers.
+    // Clients are now built in exactly one place (core/net/Transport), so the
+    // fail-closed kill-switch logic cannot be bypassed by a stray factory.
 }

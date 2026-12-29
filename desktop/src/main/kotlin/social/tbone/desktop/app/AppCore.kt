@@ -6,12 +6,19 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import social.tbone.core.Log
 import social.tbone.core.account.Account
 import social.tbone.core.signer.NostrSignerType
 import social.tbone.core.account.SigningIndicator
+import social.tbone.core.net.ProxyProbe
+import social.tbone.core.net.TorManager
 import social.tbone.core.net.Transport
+import social.tbone.core.net.TransportMode
 import social.tbone.core.nostr.NostrJson
 import social.tbone.core.nostr.isReply
 import social.tbone.core.nostr.pubkeys
@@ -25,6 +32,7 @@ import social.tbone.core.nostr.identity.Phrase
 import social.tbone.core.nostr.Event
 import social.tbone.core.nostr.EventKind
 import social.tbone.core.settings.AppSettings
+import social.tbone.core.settings.TorMode
 import social.tbone.core.settings.OrbotHelper
 import social.tbone.core.settings.OrbotStatus
 import social.tbone.core.signer.LocalKeySigner
@@ -34,6 +42,7 @@ import social.tbone.core.store.AccountStore
 import social.tbone.core.store.DesktopDatabase
 import social.tbone.core.store.EventStore
 import social.tbone.core.store.LocalCrypto
+import social.tbone.core.store.MasterKeyStores
 import social.tbone.core.store.NotesStore
 import social.tbone.core.store.ProfileStore
 import social.tbone.core.store.KindSets
@@ -65,13 +74,30 @@ class AppCore(val dataDir: File) {
 
     val signerKindLabel = MutableStateFlow<String?>(null)
 
-    /** Relay pool; the transport factory is swapped when the Tor setting changes. */
-    @Volatile var proxyProbe = Transport.detectProxy()
+    /**
+     * Current transport decision (clearnet / proxied / blocked). The pool
+     * factory reads it per connection; [refreshTransport] replaces it (and
+     * reconnects the pool) whenever Tor settings change. Starts as plain
+     * clearnet and is corrected by the collector in [start] — Tor-off is the
+     * default, so that initial value is only wrong if a saved install has
+     * Tor on, and then only until start() runs.
+     */
+    @Volatile var transportMode: TransportMode = TransportMode.Clearnet()
         private set
+
+    /** The proxy currently answering, if any (managed bundled tor or user's). */
+    @Volatile var proxyProbe: ProxyProbe? = null
+        private set
+
+    /** Owns the bundled-mode tor child process; unused in PROXY mode. */
+    val torManager = TorManager(dataDir)
+
+    /** Truthful label for where the at-rest encryption key lives (Settings). */
+    val masterKeyBackendLabel: String = MasterKeyStores.describeFor(dataDir)
 
     val pool = RelayPool(
         scope = scope,
-        connectionFactory = { url -> RelayConnection(url, Transport.buildClient(settings.torEnabled.value, proxyProbe)) },
+        connectionFactory = { url -> RelayConnection(url, Transport.buildClient(transportMode)) },
     )
 
     val relayStatuses: StateFlow<Map<String, RelayStatus>> get() = pool.relayStatuses
@@ -116,21 +142,13 @@ class AppCore(val dataDir: File) {
 
         scope.launch { rebuildSigner() }
 
-        // React to account switches and Tor toggles exactly like upstream's
-        // NetworkModule did: probe the proxy, swap the transport, reconnect.
+        // React to Tor toggles like upstream's NetworkModule did: probe (or
+        // start) Tor, swap the transport, reconnect. All three Tor settings
+        // feed one resolver so kill-switch/mode changes take effect the same
+        // way the master toggle does.
         scope.launch {
-            settings.torEnabled.collect { useTor ->
-                proxyProbe = if (useTor) Transport.detectProxy() else null
-                val status = if (!useTor) {
-                    "CLEARNET"
-                } else {
-                    val probe = proxyProbe
-                    if (probe == null) "TOR REQUESTED — NO PROXY ON 8118/9050/9150" else "TOR ${probe.kind} :${probe.port}"
-                }
-                _transportStatus.value = status
-                pool.updateTransport(Transport.buildClient(useTor, proxyProbe))
-                Log.i("AppCore", "transport = $status")
-            }
+            combine(settings.torEnabled, settings.torKillSwitch, settings.torMode) { _, _, _ -> Unit }
+                .collect { refreshTransport() }
         }
 
         scope.launch {
@@ -493,7 +511,64 @@ class AppCore(val dataDir: File) {
         Log.w("AppCore", "all local data wiped")
     }
 
+    private val transportMutex = Mutex()
+
+    /**
+     * Re-resolves the transport from settings and reconnects the relay pool.
+     * BUNDLED mode starts (or reuses) the managed tor process; PROXY mode
+     * only probes for a user-run Tor. The effective (enabled, killSwitch,
+     * probe) triple is mapped by [Transport.resolveMode] — Tor-on with no
+     * proxy and the kill switch on yields Blocked, never a silent clearnet
+     * client. Serialised because the settings flows can emit in bursts.
+     */
+    suspend fun refreshTransport() = transportMutex.withLock {
+        val torOn = settings.torEnabled.value
+        val killSwitch = settings.torKillSwitch.value
+        val torMode = settings.torMode.value
+
+        if (!torOn) {
+            withContext(Dispatchers.IO) { torManager.stop() }
+            proxyProbe = null
+        } else if (torMode == TorMode.BUNDLED) {
+            val managed = withContext(Dispatchers.IO) { torManager.start().getOrNull() }
+            proxyProbe = if (managed != null) {
+                managed
+            } else {
+                // No usable bundled tor (reason in torManager.failureMessage
+                // and <dataDir>/tor/tor.log): a user-run Tor is still better
+                // than nothing, and the status below says which route won.
+                torManager.failureMessage?.let {
+                    Log.w("AppCore", "bundled tor unavailable: ${it.lineSequence().firstOrNull()}")
+                }
+                withContext(Dispatchers.IO) { Transport.detectProxy() }
+            }
+        } else {
+            withContext(Dispatchers.IO) { torManager.stop() }
+            proxyProbe = withContext(Dispatchers.IO) { Transport.detectProxy() }
+        }
+
+        val mode = Transport.resolveMode(torOn, killSwitch, proxyProbe)
+        transportMode = mode
+        val status = when (mode) {
+            is TransportMode.Clearnet ->
+                if (mode.fallbackReason != null) "TOR ON — NO PROXY, KILL SWITCH OFF: CLEARNET FALLBACK" else "CLEARNET"
+            is TransportMode.Proxied -> {
+                val via = if (torMode == TorMode.BUNDLED && torManager.managedProbe()?.port == mode.probe.port) {
+                    "bundled tor"
+                } else {
+                    "local proxy"
+                }
+                "TOR ${mode.probe.kind} :${mode.probe.port} ($via)"
+            }
+            is TransportMode.Blocked -> "TOR BLOCKED — NO PROXY (KILL SWITCH ON)"
+        }
+        _transportStatus.value = status
+        pool.updateTransport(Transport.buildClient(mode))
+        Log.i("AppCore", "transport = $status")
+    }
+
     fun stop() {
+        runCatching { torManager.stop() }
         runCatching { db.close() }
     }
 
