@@ -122,11 +122,12 @@ fun OnboardingScreen(app: AppCore) {
                     ) { mode = Mode.BUNKER }
                     Spacer(Modifier.height(10.dp))
                     ChoiceCard(
-                        title = "AMBER (NIP-55) — NOT AVAILABLE",
-                        body = "Amber is an Android app-to-app signer. Desktop has no intent " +
-                            "bridge, so this option is deliberately absent rather than half-working.",
-                        enabled = false,
-                    ) { }
+                        title = "AMBER DESKTOP (NIP-46)",
+                        body = "Amber also runs on this computer as a NIP-46 signer. Pick the " +
+                            "NSECBUNKER option above and paste the bunker:// URI from Amber " +
+                            "Desktop — your key stays in Amber. (NIP-55 is Amber's Android-only " +
+                            "app-to-app IPC; desktop Amber speaks NIP-46 instead.)",
+                    ) { mode = Mode.BUNKER }
                     error?.let {
                         Spacer(Modifier.height(12.dp))
                         Text(it, style = Type.metaDim, color = colors.danger)

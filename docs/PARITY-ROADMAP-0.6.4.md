@@ -217,7 +217,7 @@ locks whole section.
 
 | Android feature | Why not identical | Desktop disposition |
 |---|---|---|
-| Amber NIP-55 signer | Android intent IPC; no desktop peer | Disabled card with reason (already); local + NIP-46 only |
+| Amber NIP-55 signer | NIP-55 is Android intent IPC (Amber Desktop doesn't use it either) | **Amber Desktop ships** (greenart7c3, Compose for Desktop) as a **NIP-46 bunker** — reachable via the existing `NsecBunkerSigner`; remaining work is live interop verification, not new protocol code |
 | Android Keystore (hardware) | No portable Linux JVM equivalent guarantee | F2: Secret Service keyring when available, else AES-GCM 0600 file — stated in-app |
 | FCM / UnifiedPush | No Google (by design); no desktop push infra | F6 OS notifications while running; in-app inbox |
 | Orbot app integration | Orbot is an Android app | F1: managed/bundled tor or user proxy; never silently clearnet when Tor is on |

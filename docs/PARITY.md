@@ -62,7 +62,7 @@ installs that use it, and the Settings screen names the backend in use.
 
 | Feature | Status | What the user sees |
 |---|---|---|
-| **Amber (NIP-55)** external signer | Not possible — it is an Android intent/IPC contract with no desktop peer | Onboarding card present but disabled, labelled `NOT AVAILABLE`; Settings repeats it |
+| **Amber (NIP-55)** external signer | NIP-55 is Android intent/IPC — not applicable on desktop (Amber Desktop doesn't use it either) | **Amber Desktop exists** (same team, Compose for Desktop, Win/macOS/Linux) and works as a **NIP-46 bunker** — connect via the NSECBUNKER sign-in (`core/signer/NsecBunkerSigner`, implemented; live interop verification still pending). Onboarding card now points there instead of claiming unavailability |
 | **Push notifications** (FCM | UnifiedPush) | Server push not implemented; no desktop equivalent exists | In-app bell, plus **0.6.4 foundations update (F6):** live activity is mirrored to OS desktop notifications (Linux `notify-send`) while the app runs, behind a Settings toggle. Nothing is notified while the app is closed — there is no push server and no background daemon |
 | **`Orbot` integration** | Not portable — Orbot is an Android app exposing a local SOCKS port | **0.6.4 foundations update:** app-managed tor process (`TorManager`, bundled mode) or user-run proxy (proxy mode), Settings probe kept. Tor-on + kill switch on (default) + no proxy answers ⇒ relays and media are **blocked**, never silently sent over the clearnet; the kill-switch-off fallback is labelled in the status row |
 | Animated (GIF) avatars | JVM image pipeline decodes a single frame | Settings states animation degrades to a still |
@@ -128,7 +128,9 @@ installs that use it, and the Settings screen names the backend in use.
   but should be stated plainly.
 - **NIP-46 (NsecBunker)** signer compiles and implements the protocol, but was not
   exercised against a live bunker in this environment (no test bunker available).
-  Treat it as unverified rather than working.
+  Treat it as unverified rather than working. The natural live test is
+  **Amber Desktop** (greenart7c3; shipped `.deb`/`.rpm`/`.AppImage`, same team
+  as Android Amber) publishing its `bunker://` URI to this app.
 - **Tor**: the app can now *manage* a tor process (bundled mode; binary from
   `$TBONE_TOR_BIN`, `<data-dir>/tor/tor`, or PATH) behind a fail-closed kill
   switch — but no tor binary is packaged into the `.deb` yet (packaging phase),

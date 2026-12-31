@@ -341,8 +341,9 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Amber (NIP-55) accounts cannot sign on desktop — there is no Android " +
-                        "intent bridge. Add a local key or nsecBunker account instead.",
+                    "Amber Desktop signs via NIP-46 — add it as an nsecBunker account with " +
+                        "its bunker:// URI. (NIP-55 is Amber's Android-only IPC and isn't " +
+                        "used on desktop.)",
                     style = Type.caption, color = colors.textMute,
                 )
             }
