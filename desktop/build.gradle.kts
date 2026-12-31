@@ -84,6 +84,10 @@ compose.desktop {
                 // trade.
                 shortcut = true
                 appCategory = "Network"
+                // Original T-Bone app icon (upstream ic_launcher foreground on
+                // its black adaptive-icon background) instead of the default
+                // Compose placeholder in menus/launchers.
+                iconFile.set(file("src/main/resources/tbone-icon.png"))
                 debMaintainer = "toddsmith456 <toddsmith456@users.noreply.github.com>"
             }
         }

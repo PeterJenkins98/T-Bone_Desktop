@@ -30,6 +30,12 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 private const val REQUEST_TIMEOUT_MS = 30_000L
+
+/** First `connect` from a new client key is queued for approval inside the
+ *  signer app (Amber Desktop/Android do this even for pre-created apps), so
+ *  the human needs time to switch apps and approve. Later connects from the
+ *  stored session key are acked immediately and use the normal timeout. */
+private const val CONNECT_TIMEOUT_MS = 120_000L
 private const val RELAY_CONNECT_TIMEOUT_MS = 15_000L
 
 /**
@@ -65,7 +71,7 @@ class NsecBunkerSigner(
      * with the bunker and retrieve the user's real public key.
      */
     suspend fun handshake(): Result<String> = runCatching {
-        val connect = request("connect", listOf(config.sessionPubkey, config.secret)).getOrThrow()
+        val connect = request("connect", listOf(config.sessionPubkey, config.secret), CONNECT_TIMEOUT_MS).getOrThrow()
         check(connect == "ack" || connect == "\"ack\"") { "Bunker rejected connect: $connect" }
         request("get_public_key", emptyList()).getOrThrow().trim('"')
     }
@@ -88,10 +94,14 @@ class NsecBunkerSigner(
 
     // ── Wire protocol ─────────────────────────────────────────────────────────
 
-    private suspend fun request(method: String, params: List<String>): Result<String> {
+    private suspend fun request(
+        method: String,
+        params: List<String>,
+        timeoutMs: Long = REQUEST_TIMEOUT_MS,
+    ): Result<String> {
         signingIndicator.start()
         return try {
-            Result.success(performRequest(method, params))
+            Result.success(performRequest(method, params, timeoutMs))
         } catch (e: Throwable) {
             Log.w("NsecBunker", "$method failed: ${e.message}")
             Result.failure(e)
@@ -100,7 +110,7 @@ class NsecBunkerSigner(
         }
     }
 
-    private suspend fun performRequest(method: String, params: List<String>): String {
+    private suspend fun performRequest(method: String, params: List<String>, timeoutMs: Long): String {
         relayUrls.forEach { pool.addRelay(it) }
         // Publishing before the socket is up drops the frame silently (pool.send
         // no-ops), which reads as a bunker timeout 30s later. Upstream waits for
@@ -136,11 +146,15 @@ class NsecBunkerSigner(
             Log.d("NsecBunker", "$method sent to $sent/${relayUrls.size} relay(s)")
 
             val response = try {
-                withTimeout(REQUEST_TIMEOUT_MS) { await.await() }
+                withTimeout(timeoutMs) { await.await() }
             } catch (_: TimeoutCancellationException) {
                 error(
-                    "nsecBunker did not respond within ${REQUEST_TIMEOUT_MS / 1000}s " +
-                        "(approve the request in your signer app, then retry)",
+                    "nsecBunker did not respond within ${timeoutMs / 1000}s" +
+                        if (method == "connect") {
+                            " (a first connect needs approval in your signer app — approve it there, then retry)"
+                        } else {
+                            ""
+                        },
                 )
             }
             if (response.error.isNotEmpty()) error("nsecBunker error: ${response.error}")
@@ -185,7 +199,19 @@ class NsecBunkerSigner(
                 pool.messages.collect { msg ->
                     val event = (msg.message as? RelayMessage.EventMessage)?.event ?: return@collect
                     if (event.kind != EventKind.NOSTR_CONNECT) return@collect
-                    val response = parseResponse(event) ?: return@collect
+                    val response = parseResponse(event)
+                    if (response == null) {
+                        // A response from the bunker that fails decrypt/parse
+                        // means key mismatch — log it, or it looks like silence.
+                        if (event.pubkey == config.bunkerPubkey) {
+                            Log.w(
+                                "NsecBunker",
+                                "bunker response ${event.id.take(8)}… arrived but could not be decrypted/parsed",
+                            )
+                        }
+                        return@collect
+                    }
+                    Log.d("NsecBunker", "bunker response ${response.id} received")
                     pending[response.id]?.complete(response)
                 }
             }
