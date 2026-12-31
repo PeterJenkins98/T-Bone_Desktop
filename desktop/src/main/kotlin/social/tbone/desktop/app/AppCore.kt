@@ -289,7 +289,7 @@ class AppCore(val dataDir: File) {
             scope = scope,
             signingIndicator = signingIndicator,
         )
-        pool.addRelay(cfg.relayUrl)
+        cfg.relayUrls.ifEmpty { listOf(cfg.relayUrl) }.forEach { pool.addRelay(it) }
         val userPubkey = temporary.handshake().getOrThrow()
         temporary.close()
         val account = fake.copy(pubkey = userPubkey)

@@ -37,4 +37,7 @@ data class NsecBunkerConfig(
     val relayUrl: String,
     val secret: String,
     val sessionPubkey: String,
+    /** Every relay from the bunker:// URI (NIP-46 allows several). Empty in
+     *  configs stored before multi-relay support — fall back to [relayUrl]. */
+    val relayUrls: List<String> = emptyList(),
 )

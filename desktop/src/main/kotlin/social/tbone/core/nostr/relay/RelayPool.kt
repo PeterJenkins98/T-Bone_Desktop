@@ -199,7 +199,7 @@ class RelayPool(
 
     /** Sends a message to a specific relay by URL. Returns false if not connected. */
     fun send(relayUrl: String, message: ClientMessage): Boolean =
-        connections[relayUrl]?.connection?.send(message) ?: false
+        connections[normalize(relayUrl)]?.connection?.send(message) ?: false
 
     /**
      * Sends a pre-serialised NIP-01 message to every connected relay.

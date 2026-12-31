@@ -4,8 +4,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -22,10 +24,13 @@ import social.tbone.core.nostr.UnsignedEvent
 import social.tbone.core.nostr.relay.ClientMessage
 import social.tbone.core.nostr.relay.RelayMessage
 import social.tbone.core.nostr.relay.RelayPool
+import social.tbone.core.nostr.relay.RelayStatus
+import java.net.URLDecoder
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 private const val REQUEST_TIMEOUT_MS = 30_000L
+private const val RELAY_CONNECT_TIMEOUT_MS = 15_000L
 
 /**
  * NIP-46: delegates signing and encryption to a remote nsecBunker over a Nostr
@@ -49,6 +54,11 @@ class NsecBunkerSigner(
 
     private val pending = ConcurrentHashMap<String, CompletableDeferred<Nip46Response>>()
     private var listenerJob: Job? = null
+
+    /** Every relay from the bunker:// URI (NIP-46 allows several; the bunker
+     *  may only listen on some). Configs stored before multi-relay support
+     *  carry just [NsecBunkerConfig.relayUrl]. */
+    private val relayUrls: List<String> get() = config.relayUrls.ifEmpty { listOf(config.relayUrl) }
 
     /**
      * NIP-46 connect handshake. Call once after construction to authenticate
@@ -91,8 +101,14 @@ class NsecBunkerSigner(
     }
 
     private suspend fun performRequest(method: String, params: List<String>): String {
+        relayUrls.forEach { pool.addRelay(it) }
+        // Publishing before the socket is up drops the frame silently (pool.send
+        // no-ops), which reads as a bunker timeout 30s later. Upstream waits for
+        // CONNECTED first; restore that here.
+        check(awaitAnyRelayConnected()) {
+            "bunker relay(s) did not connect ($relayUrls) — check network/Tor settings"
+        }
         ensureListening()
-        pool.addRelay(config.relayUrl)
 
         val requestId = UUID.randomUUID().toString().take(8)
         val await = CompletableDeferred<Nip46Response>()
@@ -115,18 +131,33 @@ class NsecBunkerSigner(
                 )
             ).getOrThrow()
 
-            pool.send(config.relayUrl, ClientMessage.Publish(requestEvent))
+            val sent = relayUrls.count { pool.send(it, ClientMessage.Publish(requestEvent)) }
+            check(sent > 0) { "bunker relay disconnected before the request could be sent" }
+            Log.d("NsecBunker", "$method sent to $sent/${relayUrls.size} relay(s)")
 
             val response = try {
                 withTimeout(REQUEST_TIMEOUT_MS) { await.await() }
             } catch (_: TimeoutCancellationException) {
-                error("nsecBunker did not respond within ${REQUEST_TIMEOUT_MS / 1000}s")
+                error(
+                    "nsecBunker did not respond within ${REQUEST_TIMEOUT_MS / 1000}s " +
+                        "(approve the request in your signer app, then retry)",
+                )
             }
             if (response.error.isNotEmpty()) error("nsecBunker error: ${response.error}")
             return response.result
         } finally {
             pending.remove(requestId)
         }
+    }
+
+    /** Waits briefly for any of the bunker's relays to reach CONNECTED. */
+    private suspend fun awaitAnyRelayConnected(timeoutMs: Long = RELAY_CONNECT_TIMEOUT_MS): Boolean {
+        val urls = relayUrls.map { RelayPool.normalize(it) }.toSet()
+        if (urls.any { pool.relayStatuses.value[it] == RelayStatus.CONNECTED }) return true
+        return withTimeoutOrNull(timeoutMs) {
+            pool.relayStatuses.first { statuses -> urls.any { statuses[it] == RelayStatus.CONNECTED } }
+            true
+        } ?: false
     }
 
     /**
@@ -148,7 +179,7 @@ class NsecBunkerSigner(
                     )
                 ),
                 label = "nip46",
-                relays = setOf(config.relayUrl),
+                relays = relayUrls.toSet(),
             )
             listenerJob = scope.launch {
                 pool.messages.collect { msg ->
@@ -192,21 +223,32 @@ class NsecBunkerSigner(
             require(REMOTE_HEX.matches(remote)) { "bunker:// must contain a 64-char hex remote pubkey" }
 
             val query = rest.substringAfter('?', "")
-            val params = query.split('&').filter { it.isNotBlank() }.mapNotNull {
+            val pairs = query.split('&').filter { it.isNotBlank() }.mapNotNull {
                 val k = it.substringBefore('=')
                 val v = it.substringAfter('=', "")
                 if (k.isBlank()) null else k.lowercase() to v
-            }.toMap()
-
-            val relay = params["relay"]?.replace("%3A%2F%2F", "://")
-                ?: error("bunker URL is missing relay=")
-            require(relay.startsWith("wss://") || relay.startsWith("ws://")) {
-                "relay must be a ws:// or wss:// URL"
             }
+            val params = pairs.toMap()
+
+            // NIP-46 allows several relay= params and the bunker may only be
+            // subscribed on some of them (Amber Desktop lists its relays incl.
+            // a local ws://127.0.0.1 endpoint) — keep them all, URL-decoded.
+            // The old parser collapsed them through a map, silently keeping
+            // only the last one.
+            fun decode(v: String): String =
+                runCatching { URLDecoder.decode(v, "UTF-8") }.getOrDefault(v)
+
+            val relays = pairs.filter { it.first == "relay" }
+                .map { decode(it.second) }
+                .filter { it.startsWith("ws://") || it.startsWith("wss://") }
+                .distinct()
+            require(relays.isNotEmpty()) { "bunker URL is missing relay=" }
+            val relay = relays.firstOrNull { it.startsWith("wss://") } ?: relays.first()
             NsecBunkerConfig(
                 bunkerPubkey = remote.lowercase(),
                 relayUrl = relay,
-                secret = params["secret"].orEmpty(),
+                relayUrls = relays,
+                secret = decode(params["secret"].orEmpty()),
                 sessionPubkey = sessionPubkey,
             )
         }
