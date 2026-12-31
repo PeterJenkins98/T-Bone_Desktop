@@ -220,11 +220,6 @@ jobs:
             **Verified in CI on this tag:** Linux x86_64 `.deb`, Linux ARM64 `.deb`,
             `.rpm`, and a portable `.tar.gz`.
 
-            This tag fixes the desktop-integration defect in the `.deb` packages
-            (menu entry failed to register / package could not finish postinst).
-            The packages now ship a valid `/usr/share/applications` entry and
-            hicolor icon directly — see `docs/DESKTOP-PACKAGING.md`.
-
             | Asset | Install |
             |---|---|
             | `*_amd64.deb` | `sudo dpkg -i <file>` |
@@ -238,7 +233,9 @@ jobs:
 
             Known limitations — read `docs/PARITY.md` in the repository before
             relying on this for anything sensitive. Key storage is a `0600`
-            AES-GCM file, not a hardware keystore. No bundled Tor. NIP-46 is
+            AES-GCM file or your session Secret Service keyring — not a
+            hardware keystore. No tor binary is packaged yet (the app manages
+            one from `$TBONE_TOR_BIN`, `<data-dir>/tor/tor`, or PATH). NIP-46 is
             untested against a live bunker.
 
             Upstream: T-Bone, MIT, Copyright (c) 2026 daomah.
