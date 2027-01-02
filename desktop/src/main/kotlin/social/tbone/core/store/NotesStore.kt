@@ -129,6 +129,17 @@ class NotesStore(private val db: DesktopDatabase, private val crypto: LocalCrypt
         refreshStats()
     }
 
+    /** Deletes every note and folder row (duress/manual wipe scope: "notes"). */
+    suspend fun clearAll() = withContext(Dispatchers.IO) {
+        db.transaction {
+            exec("DELETE FROM notes")
+            exec("DELETE FROM note_folders")
+        }
+        _notes.value = emptyList()
+        _folders.value = emptyList()
+        refreshStats()
+    }
+
     private fun decryptOrNull(ciphertext: ByteArray?, iv: ByteArray?): String? {
         if (ciphertext == null || iv == null) return ""
         return runCatching { String(crypto.decryptSplit(ciphertext, iv)) }.getOrNull()

@@ -25,7 +25,7 @@ object SettingsCatalog {
     val sections: List<Section> = listOf(
         Section(APPEARANCE, "appearance", "theme light dark cream accent color"),
         Section(MEDIA, "media", "inline images avatars cache preset storage animated gif photos"),
-        Section(PRIVACY, "privacy", "tor proxy kill switch pin lock duress app lock confirm external links browser client tag nip-89"),
+        Section(PRIVACY, "privacy", "tor proxy kill switch pin lock duress app lock confirm external links browser client tag nip-89 auto-lock idle screen time parental allowance wipe"),
         Section(CONTENT_FILTERS, "content filters", "blocked bleep hide words nsfw filter muted"),
         Section(RELAYS, "relays (nip-65)", "relay list add remove publish nip-65 write relays"),
         Section(NOTIFICATIONS, "notifications", "notification types reply reaction repost quote mention vote os desktop notify"),

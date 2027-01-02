@@ -79,12 +79,17 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
     val cachePreset by app.settings.cachePreset.collectAsState()
     val confirmLinks by app.settings.confirmExternalLinks.collectAsState()
     val clientTag by app.settings.clientTagEnabled.collectAsState()
+    val pinAutoLock by app.settings.pinAutoLockMinutes.collectAsState()
+    val duressOn by app.settings.duressPinEnabled.collectAsState()
+    val stEnabled by app.settings.screenTimeEnabled.collectAsState()
+    val stMinutes by app.settings.screenTimeMinutes.collectAsState()
 
     var newRelay by remember { mutableStateOf("") }
     var newBlock by remember { mutableStateOf("") }
     var newHide by remember { mutableStateOf("") }
     var newBleep by remember { mutableStateOf("") }
     var pinEntry by remember { mutableStateOf("") }
+    var duressEntry by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
     var confirmWipe by remember { mutableStateOf(false) }
     var backupPass by remember { mutableStateOf("") }
@@ -254,7 +259,72 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             Text(
                 "The PIN is stored as PBKDF2-HMAC-SHA256 (120k iterations, random salt). " +
-                    "It gates the UI on this machine; it is not a disk-encryption substitute.",
+                    "It gates the UI on this machine; it is not a disk-encryption substitute. " +
+                    "Wrong PINs are throttled persistently (30s doubling to 15min after 5 tries) " +
+                    "so a restart cannot shed the lockout.",
+                style = Type.caption, color = colors.textMute,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionLabel("auto-lock after idle", Modifier.width(150.dp))
+                BoneButton("−") { app.settings.setPinAutoLockMinutes(pinAutoLock - 1) }
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    if (pinAutoLock == 0) "never" else "$pinAutoLock min",
+                    style = Type.caption, color = colors.text,
+                )
+                Spacer(Modifier.width(6.dp))
+                BoneButton("+") { app.settings.setPinAutoLockMinutes(pinAutoLock + 1) }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "desktop idle timer (upstream locks on backgrounding; the window has no such lifecycle)",
+                    style = Type.caption, color = colors.textMute,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionLabel("duress pin", Modifier.width(120.dp))
+                BoneTextField(duressEntry, { duressEntry = it }, Modifier.width(160.dp), placeholder = "4+ digits")
+                Spacer(Modifier.width(8.dp))
+                BoneButton("set") {
+                    when {
+                        duressEntry.length < 4 -> message = "duress PIN must be at least 4 characters"
+                        app.settings.setDuressPin(duressEntry) -> {
+                            duressEntry = ""
+                            message = "duress PIN set — entering it at the lock screen wipes this install. It must differ from the unlock PIN."
+                        }
+                        else -> message = "duress PIN must differ from the unlock PIN"
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
+                if (duressOn) BoneButton("clear") {
+                    app.settings.setDuressPin(null)
+                    message = "duress PIN cleared"
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    if (duressOn) "active — wipes all local data when entered" else "not set",
+                    style = Type.caption, color = colors.textMute,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionLabel("screen time", Modifier.width(120.dp))
+                BoneButton(if (stEnabled) "limit: on" else "limit: off", primary = stEnabled) {
+                    app.settings.setScreenTimeEnabled(!stEnabled)
+                }
+                Spacer(Modifier.width(6.dp))
+                BoneButton("−") { app.settings.setScreenTimeMinutes(stMinutes - 15) }
+                Spacer(Modifier.width(6.dp))
+                Text("${stMinutes} min/day", style = Type.caption, color = colors.text)
+                Spacer(Modifier.width(6.dp))
+                BoneButton("+") { app.settings.setScreenTimeMinutes(stMinutes + 15) }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "daily use allowance, banked while unlocked; at the limit the app locks and " +
+                    "the parental PIN grants a 30-minute grace. used today: " +
+                    "${app.settings.screenTimeUsedSeconds() / 3600}h ${(app.settings.screenTimeUsedSeconds() % 3600) / 60}m",
                 style = Type.caption, color = colors.textMute,
             )
             Spacer(Modifier.height(16.dp))

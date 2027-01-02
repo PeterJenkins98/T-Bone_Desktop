@@ -6,7 +6,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -19,6 +22,9 @@ import social.tbone.core.backup.BackupImportSummary
 import social.tbone.core.backup.EncryptedBackupRepository
 import social.tbone.core.net.ProxyProbe
 import social.tbone.core.platform.LinuxNotifier
+import social.tbone.core.security.AppLockPolicy
+import social.tbone.core.security.LockReason
+import social.tbone.core.security.WipeScopes
 import social.tbone.core.platform.Notifier
 import social.tbone.core.net.TorManager
 import social.tbone.core.net.Transport
@@ -63,6 +69,12 @@ import java.io.File
  * the JVM, so this class owns them explicitly, in the same dependency order, and
  * is the single place the UI talks to.
  */
+/** Lock-watcher tick cadence (G0.3). */
+private const val LOCK_TICK_MS = 1_000L
+
+/** Screen-time banking interval (upstream banks every 30 s). */
+private const val SCREEN_TIME_BANK_MS = 30_000L
+
 class AppCore(val dataDir: File) {
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -133,6 +145,114 @@ class AppCore(val dataDir: File) {
     /** In-memory startup/feed counters for the F5 diagnostics export. */
     val startupMetrics = social.tbone.core.diagnostics.StartupMetrics()
 
+    // ── PIN lock state (G0.3/F7) ────────────────────────────────────────────
+    private val _locked = MutableStateFlow(false)
+    /** True while the lock screen covers the app. */
+    val locked: StateFlow<Boolean> = _locked.asStateFlow()
+
+    private val _lockReason = MutableStateFlow(LockReason.NONE)
+    val lockReason: StateFlow<LockReason> = _lockReason.asStateFlow()
+
+    /** Wallet session (upstream `isWalletSessionUnlocked`): false while locked. */
+    val walletSessionUnlocked: StateFlow<Boolean> = _locked.asStateFlow()
+
+    @Volatile private var lastUserActivityMs: Long = System.currentTimeMillis()
+    @Volatile private var screenTimeSessionStartMs: Long = 0L
+    @Volatile private var signingHold = 0
+    @Volatile private var screenTimeBankJob: Job? = null
+
+    /** Pointer/key activity stamp feeding the idle timer (Main's event bridge). */
+    fun noteUserActivity() {
+        lastUserActivityMs = System.currentTimeMillis()
+    }
+
+    /** True while a signing operation holds the idle timer. */
+    fun signingInProgress(): Boolean = signingIndicator.isSigning || signingHold > 0
+
+    /** Acquire/release for long-running signing work (holds idle auto-lock). */
+    fun holdSigning() { signingHold++ }
+    fun releaseSigning() { if (signingHold > 0) signingHold-- }
+
+    @Volatile private var lockedRelayUrls: Set<String> = emptySet()
+
+    fun lockNow(reason: LockReason = LockReason.MANUAL) {
+        if (_locked.value) return
+        _locked.value = true
+        _lockReason.value = reason
+        bankScreenTime()
+        Log.i("lock", "app locked (${reason.name.lowercase()})")
+        scope.launch {
+            // Snapshot then disconnect: ref-counted relays (search/composer)
+            // are dropped too and come back on unlock from the snapshot.
+            lockedRelayUrls = pool.relayUrls()
+            lockedRelayUrls.forEach { pool.removeRelay(it) }
+            runCatching { torManager.stop() }
+        }
+    }
+
+    fun unlockNow() {
+        if (!_locked.value) return
+        _locked.value = false
+        _lockReason.value = LockReason.NONE
+        lastUserActivityMs = System.currentTimeMillis()
+        screenTimeSessionStartMs = System.currentTimeMillis()
+        lockedRelayUrls.forEach { pool.addRelay(it) }
+        lockedRelayUrls = emptySet()
+        scope.launch { runCatching { refreshTransport() } }
+        Log.i("lock", "app unlocked")
+    }
+
+    /** Arms the periodic idle/screen-time tick; stops on [stopLockWatcher]. */
+    fun startLockWatcher() {
+        if (screenTimeBankJob != null) return
+        lastUserActivityMs = System.currentTimeMillis()
+        screenTimeSessionStartMs = System.currentTimeMillis()
+        screenTimeBankJob = scope.launch {
+            while (isActive) {
+                delay(LOCK_TICK_MS)
+                if (_locked.value) continue
+                val now = System.currentTimeMillis()
+                // Screen-time: bank in 30 s chunks, mirroring upstream.
+                if (settings.screenTimeEnabled.value &&
+                    screenTimeSessionStartMs > 0L &&
+                    now - screenTimeSessionStartMs >= SCREEN_TIME_BANK_MS
+                ) {
+                    val secs = (now - screenTimeSessionStartMs) / 1000L
+                    screenTimeSessionStartMs = now
+                    scope.launch(Dispatchers.IO) { settings.addScreenTimeSeconds(secs) }
+                }
+                if (settings.isScreenTimeOverLimit(nowMs = now)) {
+                    lockNow(LockReason.SCREEN_TIME)
+                    continue
+                }
+                if (AppLockPolicy.shouldIdleLock(
+                        pinEnabled = settings.pinEnabled.value,
+                        locked = false,
+                        signingInProgress = signingInProgress(),
+                        timeoutMinutes = settings.pinAutoLockMinutes.value,
+                        lastActivityMs = lastUserActivityMs,
+                        nowMs = now,
+                    )
+                ) {
+                    lockNow(LockReason.IDLE_TIMEOUT)
+                }
+            }
+        }
+    }
+
+    fun stopLockWatcher() {
+        screenTimeBankJob?.cancel()
+        screenTimeBankJob = null
+    }
+
+    fun bankScreenTime() {
+        val start = screenTimeSessionStartMs
+        if (start <= 0L) return
+        val secs = (System.currentTimeMillis() - start) / 1000L
+        screenTimeSessionStartMs = 0L
+        if (secs > 0L) scope.launch(Dispatchers.IO) { settings.addScreenTimeSeconds(secs) }
+    }
+
     /** Set once the user finishes the first-run flow (or immediately if an account exists). */
     private val _onboardingDone = MutableStateFlow(false)
     val onboardingDone: StateFlow<Boolean> = _onboardingDone.asStateFlow()
@@ -183,6 +303,13 @@ class AppCore(val dataDir: File) {
                 notifications.start(acc)
             }
         }
+
+        // G0.3: start locked when a PIN is set; arm the idle/screen-time watcher.
+        if (settings.pinEnabled.value) {
+            _locked.value = true
+            _lockReason.value = LockReason.MANUAL
+        }
+        startLockWatcher()
 
         feed.start()
     }
@@ -555,14 +682,45 @@ class AppCore(val dataDir: File) {
             if (result.isSuccess) notes.load()
         }
 
+    /**
+     * Wipes every store in the [WipeScopes] registry (G0.3). Used by the
+     * duress PIN and the Settings "wipe all data" action. Ends in the
+     * unlocked, empty state: after a duress wipe the app looks like a fresh
+     * install (PIN cleared, onboarding shown) — that is the point of duress.
+     */
     suspend fun wipeAll() {
+        // scope "network": drop connections first so nothing streams back mid-wipe.
+        lockedRelayUrls = pool.relayUrls()
+        lockedRelayUrls.forEach { pool.removeRelay(it) }
+        runCatching { torManager.stop() }
+
+        // scope "accounts"
         accounts.wipeAll()
-        events.clear()
-        notes.load()
-        settingsStore.clearAll()
-        pool.relayUrls().forEach { pool.removeRelay(it) }
         _activeSigner.value = null
-        Log.w("AppCore", "all local data wiped")
+        _signerProblem.value = null
+
+        // scope "events"
+        events.clear()
+
+        // scope "notes" (+ persisted profile rows, scope "profiles")
+        notes.clearAll()
+        profiles.clearAllPersisted()
+
+        // scope "media"
+        withContext(Dispatchers.IO) { runCatching { media.clearCache() } }
+
+        // scope "settings" (PINs, limiter state, everything)
+        settingsStore.clearAll()
+
+        // scope "logs" — last, so the wipe trail itself survives in the new log.
+        Log.wipeLogFiles()
+
+        settings.refreshLockStateFromStore()
+        _locked.value = false
+        _lockReason.value = LockReason.NONE
+        screenTimeSessionStartMs = 0L
+        lastUserActivityMs = System.currentTimeMillis()
+        Log.w("AppCore", "all local data wiped (${WipeScopes.ids.size} scopes)")
     }
 
     private val transportMutex = Mutex()

@@ -85,6 +85,12 @@ class ProfileStore(private val db: DesktopDatabase) {
         _revision.value = _revision.value + 1
     }
 
+    /** Deletes every persisted profile (duress/manual wipe scope: "profiles"). */
+    suspend fun clearAllPersisted() = withContext(Dispatchers.IO) {
+        db.transaction { exec("DELETE FROM profiles") }
+        invalidateAll()
+    }
+
     companion object {
         fun shortHex(hex: String): String =
             if (hex.length <= 12) hex else "${hex.take(6)}…${hex.takeLast(4)}"

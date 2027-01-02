@@ -59,6 +59,15 @@ object Log {
     /** The directory holding the active (and rotated) log files, if any. */
     fun logDirectory(): File? = logFile?.parentFile
 
+    /** Deletes the active and rotated log files (duress/manual wipe scope: "logs"). */
+    fun wipeLogFiles() {
+        val dir = logDirectory() ?: return
+        synchronized(lock) {
+            runCatching { File(dir, "t-bone-desktop.log").delete() }
+            runCatching { File(dir, "t-bone-desktop.log.1").delete() }
+        }
+    }
+
     // F5 (G0.2): redact at the write site — relay paths, pubkey/id prefixes and
     // absolute paths never reach the file (or stderr) in the first place.
     // The export path redacts again; see LogRedactor.

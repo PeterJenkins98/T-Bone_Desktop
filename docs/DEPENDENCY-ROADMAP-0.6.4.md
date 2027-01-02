@@ -104,7 +104,19 @@ Release metadata (G9.1) ─────► Update Center (G9.4)
   feed metrics with a test that fails if identifiers leak.
 - **Depends on:** nothing. **Blocks:** confident work on G2–G9.
 
-### G0.3 F7 (app-lock core) — PIN attempt limiter, auto-lock, duress scope
+### G0.3 F7 (app-lock core) — PIN attempt limiter, auto-lock, duress scope ✅ done 2026-12-29
+
+- Landed: persistent `core/security/PinAttemptLimiter` (4 free tries, then
+  30s→15min doubling, restart-proof, per-prefix for G6.1 reuse); duress checked
+  before the limiter (upstream invariant). Idle auto-lock via
+  `core/security/AppLockPolicy` + AppCore lock watcher (AWT activity bridge in
+  `Main`; never mid-sign; 0 = never; lock disconnects relays/Tor, unlock
+  reconnects). `WipeScopes` registry drives `AppCore.wipeAll` (8 scopes;
+  notes/profiles rows are now actually deleted — they previously survived a
+  wipe). Screen Time: banked daily allowance, midnight rollover, 30-min
+  parental grace — settings + lock behaviour. Duress PIN gained a setter
+  (rejects duress == unlock PIN) and Settings UI. **Deviation, stated:**
+  upstream's auto-lock is a background grace; desktop's is an idle timeout.
 - Persistent exponential-backoff limiter (port `PinAttemptLimiter` logic to
   the settings store; duress check must precede the limiter gate, as upstream).
 - Idle auto-lock timer (desktop analogue of `BackgroundPinTimeout`): lock after

@@ -75,13 +75,23 @@ installs that use it, and the Settings screen names the backend in use.
 
 ## Deliberate behavioural additions (not in upstream)
 
-- **PIN lock**: upstream's lock screen is Android-lifecycle driven (lock on
+- **PIN lock (G0.3/F7)**: upstream's lock screen is Android-lifecycle driven (lock on
   background). A desktop window has no equivalent lifecycle event, so the port locks
-  on launch and via an explicit sidebar control. PIN storage was upgraded from a
+  on launch, via an explicit sidebar control, and after an idle timeout
+  (`pin_auto_lock_minutes`, default 5, 0 = never — stated deviation from upstream's
+  1–30 background grace); it never locks mid-sign, and locking disconnects relays
+  and managed Tor. Wrong PINs hit a persistent exponential-backoff limiter
+  (4 free tries, then 30 s doubling to a 15-minute cap; a restart cannot shed it).
+  Screen Time (daily allowance, midnight rollover, 30-minute parental grace on
+  correct-PIN unlock) is ported. PIN storage was upgraded from a
   salted SHA-256 to PBKDF2-HMAC-SHA256 (120k iterations, random salt); the reasoning
   and the honest scope ("gates the UI on this machine, not a disk-encryption
   substitute") are on the Settings screen, not just in this file.
-- **Duress PIN**: entering it wipes local data instead of unlocking. This mirrors
+- **Duress PIN**: entering it wipes local data instead of unlocking — checked before
+  the attempt limiter, so it works during a lockout. Setting it (Settings → privacy)
+  rejects duress == unlock PIN, as upstream. The wipe is driven by the
+  `core/security/WipeScopes` registry (accounts, events, notes, profiles, settings,
+  media, network, logs), which is the checklist new stores must join. This mirrors
   upstream's intent while making the desktop trigger path explicit.
 
 ## Bugs found and fixed during the port (documented because they change behaviour)

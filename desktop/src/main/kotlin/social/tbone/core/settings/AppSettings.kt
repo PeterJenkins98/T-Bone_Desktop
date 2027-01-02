@@ -3,6 +3,7 @@ package social.tbone.core.settings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import social.tbone.core.security.PinAttemptLimiter
 import social.tbone.core.store.SettingsStore
 
 enum class ThemeMode(val prefValue: String, val label: String) {
@@ -140,7 +141,35 @@ class AppSettings(private val store: SettingsStore) {
     private val _pinEnabled = MutableStateFlow(store.getBoolean(KEY_PIN_ENABLED, false))
     val pinEnabled: StateFlow<Boolean> = _pinEnabled.asStateFlow()
 
-    val duressPinEnabled: Boolean get() = store.getBoolean(KEY_DURESS_ENABLED, false)
+    private val _duressPinEnabled = MutableStateFlow(store.getBoolean(KEY_DURESS_ENABLED, false))
+    val duressPinEnabled: StateFlow<Boolean> = _duressPinEnabled.asStateFlow()
+
+    /**
+     * Idle auto-lock timeout in minutes (G0.3; upstream `pin_auto_lock_minutes`,
+     * default 5). Desktop deviation, stated: upstream's value is a
+     * background/foreground grace (1–30); a desktop window has no such
+     * lifecycle, so the value is an *idle* timeout and 0 additionally means
+     * "never" here.
+     */
+    private val _pinAutoLockMinutes = MutableStateFlow(
+        store.getInt(KEY_PIN_AUTO_LOCK, DEFAULT_PIN_AUTO_LOCK_MINUTES).coerceIn(0, 30),
+    )
+    val pinAutoLockMinutes: StateFlow<Int> = _pinAutoLockMinutes.asStateFlow()
+
+    /** Persistent wrong-PIN throttle (G0.3); prefix "app" (Toolbox gets its own at G6.1). */
+    val pinAttemptLimiter = PinAttemptLimiter(store, "app")
+
+    /** Milliseconds until another PIN attempt is allowed (0 = now). */
+    val pinRetryAfterMillis: Long get() = pinAttemptLimiter.remainingMillis()
+
+    // ── Screen time (parental daily limit; upstream ScreenTimeManager) ──────
+    private val _screenTimeEnabled = MutableStateFlow(store.getBoolean(KEY_ST_ENABLED, false))
+    val screenTimeEnabled: StateFlow<Boolean> = _screenTimeEnabled.asStateFlow()
+
+    private val _screenTimeMinutes = MutableStateFlow(
+        store.getInt(KEY_ST_MINUTES, DEFAULT_SCREEN_TIME_MINUTES).coerceIn(1, 24 * 60),
+    )
+    val screenTimeMinutes: StateFlow<Int> = _screenTimeMinutes.asStateFlow()
 
     private val _notificationEnabledTypes = MutableStateFlow(store.getStringSet(KEY_NOTIF_TYPES))
     val notificationEnabledTypes: StateFlow<Set<String>> = _notificationEnabledTypes.asStateFlow()
@@ -237,6 +266,7 @@ class AppSettings(private val store: SettingsStore) {
             store.putString(KEY_PIN_HASH, PinHash.hash(pin))
             store.putBoolean(KEY_PIN_ENABLED, true)
             _pinEnabled.value = true
+            pinAttemptLimiter.reset()
         }
     }
 
@@ -245,15 +275,110 @@ class AppSettings(private val store: SettingsStore) {
         return PinHash.verify(pin, stored)
     }
 
+    /**
+     * Throttled verification (G0.3): refuses while a lockout is running,
+     * counts failures into the persistent limiter, resets on success.
+     * Callers must check [isDuressPin] first — duress is never throttled.
+     */
+    fun verifyPinThrottled(pin: String): Boolean {
+        if (pinAttemptLimiter.remainingMillis() > 0L) return false
+        val ok = verifyPin(pin)
+        if (ok) pinAttemptLimiter.reset() else pinAttemptLimiter.failure()
+        return ok
+    }
+
     fun hasPin(): Boolean = store.getString(KEY_PIN_HASH) != null
+
+    fun setPinAutoLockMinutes(minutes: Int) {
+        val safe = minutes.coerceIn(0, 30)
+        store.putInt(KEY_PIN_AUTO_LOCK, safe)
+        _pinAutoLockMinutes.value = safe
+    }
 
     /** True when the entered PIN matches the duress PIN (wipe instead of unlock). */
     fun isDuressPin(pin: String): Boolean {
+        if (!_duressPinEnabled.value) return false
         val stored = store.getString(KEY_DURESS_HASH) ?: return false
         return PinHash.verify(pin, stored)
     }
 
-    private companion object {
+    /**
+     * Sets or clears the duress PIN. Returns false (and changes nothing) when
+     * [pin] equals the unlock PIN — upstream's rule, so the two can never be
+     * confused at the lock screen.
+     */
+    fun setDuressPin(pin: String?): Boolean {
+        if (pin.isNullOrBlank()) {
+            store.remove(KEY_DURESS_HASH)
+            store.putBoolean(KEY_DURESS_ENABLED, false)
+            _duressPinEnabled.value = false
+            return true
+        }
+        if (verifyPin(pin)) return false
+        store.putString(KEY_DURESS_HASH, PinHash.hash(pin))
+        store.putBoolean(KEY_DURESS_ENABLED, true)
+        _duressPinEnabled.value = true
+        return true
+    }
+
+    // ── Screen-time storage (banked seconds per local date) ─────────────────
+
+    fun setScreenTimeEnabled(enabled: Boolean) {
+        store.putBoolean(KEY_ST_ENABLED, enabled)
+        _screenTimeEnabled.value = enabled
+    }
+
+    fun setScreenTimeMinutes(minutes: Int) {
+        val safe = minutes.coerceIn(1, 24 * 60)
+        store.putInt(KEY_ST_MINUTES, safe)
+        _screenTimeMinutes.value = safe
+    }
+
+    /** Seconds banked for [today] (0 when the stored bucket is a previous day). */
+    fun screenTimeUsedSeconds(today: String = todayString()): Long =
+        if (store.getString(KEY_ST_DATE) == today) store.getLong(KEY_ST_USED, 0L) else 0L
+
+    /** Banks elapsed seconds into today's bucket, rolling over at midnight. */
+    fun addScreenTimeSeconds(seconds: Long, today: String = todayString()) {
+        if (seconds <= 0L) return
+        val base = screenTimeUsedSeconds(today)
+        store.putString(KEY_ST_DATE, today)
+        store.putLong(KEY_ST_USED, base + seconds)
+    }
+
+    fun screenTimeGraceUntil(): Long = store.getLong(KEY_ST_GRACE_UNTIL, 0L)
+
+    /** Grants the upstream 30-minute grace after a parental (correct-PIN) unlock. */
+    fun grantScreenTimeGrace(nowMs: Long = System.currentTimeMillis()) {
+        store.putLong(KEY_ST_GRACE_UNTIL, nowMs + SCREEN_TIME_GRACE_MS)
+    }
+
+    fun isScreenTimeOverLimit(
+        nowMs: Long = System.currentTimeMillis(),
+        today: String = todayString(),
+    ): Boolean {
+        if (!_screenTimeEnabled.value) return false
+        if (nowMs < screenTimeGraceUntil()) return false
+        return screenTimeUsedSeconds(today) >= _screenTimeMinutes.value * 60L
+    }
+
+    /**
+     * Re-reads the lock-related flows after a raw store wipe (`clearAll`
+     * bypasses these setters), so in-memory state matches the empty store.
+     */
+    fun refreshLockStateFromStore() {
+        _pinEnabled.value = store.getBoolean(KEY_PIN_ENABLED, false)
+        _duressPinEnabled.value = store.getBoolean(KEY_DURESS_ENABLED, false)
+        _pinAutoLockMinutes.value =
+            store.getInt(KEY_PIN_AUTO_LOCK, DEFAULT_PIN_AUTO_LOCK_MINUTES).coerceIn(0, 30)
+        _screenTimeEnabled.value = store.getBoolean(KEY_ST_ENABLED, false)
+        _screenTimeMinutes.value =
+            store.getInt(KEY_ST_MINUTES, DEFAULT_SCREEN_TIME_MINUTES).coerceIn(1, 24 * 60)
+    }
+
+    private fun todayString(): String = java.time.LocalDate.now().toString()
+
+    companion object {
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_ACCENT_COLOR = "accent_color"
         const val KEY_TOR = "tor_enabled"
@@ -276,6 +401,15 @@ class AppSettings(private val store: SettingsStore) {
         const val KEY_PIN_HASH = "pin_hash"
         const val KEY_DURESS_ENABLED = "duress_pin_enabled"
         const val KEY_DURESS_HASH = "duress_pin_hash"
+        const val KEY_PIN_AUTO_LOCK = "pin_auto_lock_minutes"
+        const val KEY_ST_ENABLED = "screen_time_enabled"
+        const val KEY_ST_MINUTES = "screen_time_minutes"
+        const val KEY_ST_DATE = "screen_time_date"
+        const val KEY_ST_USED = "screen_time_used_seconds"
+        const val KEY_ST_GRACE_UNTIL = "screen_time_grace_until"
+        const val DEFAULT_PIN_AUTO_LOCK_MINUTES = 5
+        const val DEFAULT_SCREEN_TIME_MINUTES = 120
+        const val SCREEN_TIME_GRACE_MS = 30L * 60L * 1000L
     }
 }
 

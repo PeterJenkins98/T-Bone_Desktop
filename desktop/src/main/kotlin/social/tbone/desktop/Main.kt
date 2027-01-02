@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -26,6 +29,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import social.tbone.core.Log
+import social.tbone.core.security.LockReason
 import social.tbone.core.settings.ThemeMode
 import social.tbone.desktop.app.AppCore
 import social.tbone.desktop.app.launchAction
@@ -66,6 +70,18 @@ fun main(args: Array<String>) {
     val app = AppCore(dataDir)
     app.start()
 
+    // G0.3 idle-activity bridge: the desktop has no lifecycle callbacks, so
+    // stamp user activity from AWT mouse/key events app-wide (guarded for
+    // headless runs). Drives the idle auto-lock in AppCore's lock watcher.
+    runCatching {
+        java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(
+            { app.noteUserActivity() },
+            java.awt.AWTEvent.MOUSE_EVENT_MASK or
+                java.awt.AWTEvent.MOUSE_MOTION_EVENT_MASK or
+                java.awt.AWTEvent.KEY_EVENT_MASK,
+        )
+    }.onFailure { Log.w("Main", "idle-activity listener unavailable: ${it.message}") }
+
     Runtime.getRuntime().addShutdownHook(Thread {
         Log.i("Main", "shutting down")
         app.stop()
@@ -80,14 +96,14 @@ fun main(args: Array<String>) {
         ) {
             val theme by app.settings.themeMode.collectAsState()
             val accent by app.settings.accentColor.collectAsState()
-            var unlocked by remember { mutableStateOf(!app.settings.hasPin()) }
+            val locked by app.locked.collectAsState()
 
             BonyTheme(mode = theme, accent = accent) {
                 Box(Modifier.fillMaxSize().background(colors.bg)) {
-                    if (unlocked) {
-                        AppShell(app, onLock = { unlocked = false })
+                    if (!locked) {
+                        AppShell(app, onLock = { app.lockNow() })
                     } else {
-                        LockScreen(app) { unlocked = true }
+                        LockScreen(app)
                     }
                 }
             }
@@ -95,12 +111,32 @@ fun main(args: Array<String>) {
     }
 }
 
-/** PIN gate — port of upstream's PinLockScreen for the desktop window. */
+/**
+ * PIN gate — port of upstream's PinLockScreen for the desktop window.
+ *
+ * Order matters (upstream invariant): the duress PIN is checked first and is
+ * never throttled; only then does the persistent limiter gate normal PINs.
+ * A correct PIN also grants screen-time's 30-minute parental grace.
+ */
 @Composable
-private fun LockScreen(app: AppCore, onUnlock: () -> Unit) {
+private fun LockScreen(app: AppCore) {
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var attempts by remember { mutableStateOf(0) }
+    var retryAfterMs by remember { mutableLongStateOf(app.settings.pinRetryAfterMillis) }
+    val reason by app.lockReason.collectAsState()
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            retryAfterMs = app.settings.pinRetryAfterMillis
+            delay(250)
+        }
+    }
+    val lockedOut = retryAfterMs > 0L
+    val subtitle = when (reason) {
+        LockReason.IDLE_TIMEOUT -> "locked (idle timeout)"
+        LockReason.SCREEN_TIME -> "locked — screen-time limit reached; parental PIN grants 30 min"
+        else -> "locked"
+    }
 
     Column(
         Modifier.fillMaxSize().padding(48.dp),
@@ -109,7 +145,7 @@ private fun LockScreen(app: AppCore, onUnlock: () -> Unit) {
     ) {
         Text("T-BONE", style = Type.wordmark, color = colors.text)
         Spacer(Modifier.height(6.dp))
-        Text("locked", style = Type.caption, color = colors.textMute)
+        Text(subtitle, style = Type.caption, color = colors.textMute)
         Spacer(Modifier.height(24.dp))
         Box(
             Modifier
@@ -132,21 +168,29 @@ private fun LockScreen(app: AppCore, onUnlock: () -> Unit) {
             )
         }
         Spacer(Modifier.height(14.dp))
-        BoneButton("unlock", primary = true) {
+        BoneButton(if (lockedOut) "wait…" else "unlock", primary = true) {
             when {
-                app.settings.verifyPin(pin) -> {
-                    pin = ""
-                    error = null
-                    onUnlock()
-                }
                 app.settings.isDuressPin(pin) -> {
                     app.scope.launchAction { app.wipeAll(); Result.success(Unit) }
                     error = "all local data wiped"
                     pin = ""
                 }
+                lockedOut -> {
+                    error = "too many wrong attempts — try again in ${(retryAfterMs + 999) / 1000}s"
+                }
+                app.settings.verifyPinThrottled(pin) -> {
+                    if (app.settings.screenTimeEnabled.value) app.settings.grantScreenTimeGrace()
+                    pin = ""
+                    error = null
+                    app.unlockNow()
+                }
                 else -> {
-                    attempts++
-                    error = "wrong PIN (attempt $attempts)"
+                    retryAfterMs = app.settings.pinRetryAfterMillis
+                    error = if (retryAfterMs > 0L) {
+                        "wrong PIN — locked out for ${(retryAfterMs + 999) / 1000}s"
+                    } else {
+                        "wrong PIN"
+                    }
                     pin = ""
                 }
             }
