@@ -39,6 +39,7 @@ import social.tbone.core.settings.AppSettings
 import social.tbone.core.settings.TorMode
 import social.tbone.core.settings.OrbotHelper
 import social.tbone.core.settings.OrbotStatus
+import social.tbone.core.signer.ClientTaggingSigner
 import social.tbone.core.signer.LocalKeySigner
 import social.tbone.core.signer.NostrSigner
 import social.tbone.core.signer.NsecBunkerSigner
@@ -163,6 +164,14 @@ class AppCore(val dataDir: File) {
                 .collect { refreshTransport() }
         }
 
+        // F4: link confirmation gate + media-cache preset enforcement.
+        DesktopUx.confirmRequired = { settings.confirmExternalLinks.value }
+        scope.launch {
+            settings.cachePreset.collect {
+                withContext(Dispatchers.IO) { media.enforceCacheCap() }
+            }
+        }
+
         scope.launch {
             accounts.activeAccount.collect { acc ->
                 rebuildSigner()
@@ -191,7 +200,9 @@ class AppCore(val dataDir: File) {
                     _activeSigner.value = null
                     _signerProblem.value = "This account has no local key in the vault."
                 } else {
-                    _activeSigner.value = LocalKeySigner(account.pubkey, blob, crypto)
+                    _activeSigner.value = ClientTaggingSigner(
+                        LocalKeySigner(account.pubkey, blob, crypto),
+                    ) { settings.clientTagEnabled.value }
                     _signerProblem.value = null
                 }
                 signerKindLabel.value = "LOCAL KEY"
@@ -223,7 +234,7 @@ class AppCore(val dataDir: File) {
                                 Log.w("AppCore", "nsecBunker handshake failed: ${it.message}")
                             }
                     }
-                    _activeSigner.value = signer
+                    _activeSigner.value = ClientTaggingSigner(signer) { settings.clientTagEnabled.value }
                     _signerProblem.value = null
                 }
                 signerKindLabel.value = "NSECBUNKER"

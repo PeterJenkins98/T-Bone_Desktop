@@ -30,6 +30,7 @@ change is in a comment at the change site.
 | Encrypted backups (F3) | `backup/EncryptedBackupRepository` — TBBACKUP v1, PBKDF2-HMAC-SHA256 (600k) + AES-256-GCM, one manifest + attachment records | `core/backup/*` — **same format, byte-compatible** | Direct port; desktop DB timestamps are seconds vs Android millis, converted at the boundary. Desktop exports notes+folders (attachments/calendar are read-through and counted as skipped on import — the desktop has no such stores yet); import replaces the vault atomically in one transaction |
 | OS notifications (F6) | FCM/UnifiedPush push | `core/platform/Notifier` — Linux `notify-send` while the app runs, nothing while closed | Mechanism replaced honestly: no push server, no background daemon. Live-only (post-EOSE, ≤2 min old) so history replay never spams; governed by a Settings toggle |
 | Link cleaning (F8) | `util/LinkCleaner` strips tracker query params (UTMs, fbclid/gclid/…) | `core/util/LinkCleaner` applied in `DesktopUx.openExternal` | Direct port at the single browser-open choke point; host/path/fragment untouched |
+| Settings completeness + search (F4) | `settings/search/*` catalog, `CachePreset`, `ClientTaggingSigner`, `confirm_external_links` | `core/settings/SettingsCatalog` + search field in `SettingsScreen`; `CachePreset` caps the on-disk media cache (35 MB–1.5 GB, oldest-evicted, LRU by mtime); `core/signer/ClientTaggingSigner` appends `["client","T-Bone"]` around both signers (never on PoW `nonce` events); confirm-links gate in `DesktopUx.openExternal` | Search is section filtering only — it never unlocks PIN-gated controls. The write-account-switcher style pref is deferred to the Phase-3 composer work (the desktop composer has no account-switcher control yet) |
 
 ## Key storage (the biggest honest difference)
 
@@ -62,7 +63,7 @@ installs that use it, and the Settings screen names the backend in use.
 
 | Feature | Status | What the user sees |
 |---|---|---|
-| **Amber (NIP-55)** external signer | NIP-55 is Android intent/IPC — not applicable on desktop (Amber Desktop doesn't use it either) | **Amber Desktop exists** (same team, Compose for Desktop, Win/macOS/Linux) and works as a **NIP-46 bunker** — connect via the NSECBUNKER sign-in (`core/signer/NsecBunkerSigner`, implemented; live interop verification still pending). Onboarding card now points there instead of claiming unavailability |
+| **Amber (NIP-55)** external signer | NIP-55 is Android intent/IPC — not applicable on desktop (Amber Desktop doesn't use it either) | **Amber Desktop exists** (same team, Compose for Desktop, Win/macOS/Linux) and works as a **NIP-46 bunker** — connect via the NSECBUNKER sign-in (`core/signer/NsecBunkerSigner`; live-verified against Amber Desktop, including a local `ws://127.0.0.1` bunker relay). There is deliberately no separate Amber onboarding card: it would open the identical nsecBunker flow |
 | **Push notifications** (FCM | UnifiedPush) | Server push not implemented; no desktop equivalent exists | In-app bell, plus **0.6.4 foundations update (F6):** live activity is mirrored to OS desktop notifications (Linux `notify-send`) while the app runs, behind a Settings toggle. Nothing is notified while the app is closed — there is no push server and no background daemon |
 | **`Orbot` integration** | Not portable — Orbot is an Android app exposing a local SOCKS port | **0.6.4 foundations update:** app-managed tor process (`TorManager`, bundled mode) or user-run proxy (proxy mode), Settings probe kept. Tor-on + kill switch on (default) + no proxy answers ⇒ relays and media are **blocked**, never silently sent over the clearnet; the kill-switch-off fallback is labelled in the status row |
 | Animated (GIF) avatars | JVM image pipeline decodes a single frame | Settings states animation degrades to a still |
@@ -135,11 +136,12 @@ installs that use it, and the Settings screen names the backend in use.
 - **Zaps**: NIP-57 receipts are recognised and displayed as counts; there is no zap
   sending flow (no wallet integration), which matches upstream's read-only treatment
   but should be stated plainly.
-- **NIP-46 (NsecBunker)** signer compiles and implements the protocol, but was not
-  exercised against a live bunker in this environment (no test bunker available).
-  Treat it as unverified rather than working. The natural live test is
-  **Amber Desktop** (greenart7c3; shipped `.deb`/`.rpm`/`.AppImage`, same team
-  as Android Amber) publishing its `bunker://` URI to this app.
+- **NIP-46 (NsecBunker)** — verified live against **Amber Desktop**
+  (greenart7c3) publishing its `bunker://` URI to this app, over both public
+  relays and Amber's local relay (`ws://127.0.0.1:7777`, which bypasses the
+  Tor proxy by design). Getting there took the transport fixes and the
+  NIP-44 spec fix documented above; the connect step allows 120 s for
+  in-bunker approval of a first connection.
 - **Tor**: the app can now *manage* a tor process (bundled mode; binary from
   `$TBONE_TOR_BIN`, `<data-dir>/tor/tor`, or PATH) behind a fail-closed kill
   switch — but no tor binary is packaged into the `.deb` yet (packaging phase),

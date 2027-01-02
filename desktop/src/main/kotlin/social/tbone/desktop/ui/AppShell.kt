@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import social.tbone.core.nostr.relay.RelayStatus
 import social.tbone.core.settings.ThemeMode
 import social.tbone.desktop.app.AppCore
+import social.tbone.desktop.app.DesktopUx
 import social.tbone.desktop.app.FeedTab
 import social.tbone.desktop.app.launchAction
 import kotlinx.coroutines.launch
@@ -141,6 +142,8 @@ fun AppShell(app: AppCore, onLock: () -> Unit) {
                 }
             }
         }
+        // F4 confirm-external-links dialog (no-op unless a link is pending).
+        DesktopUx.ExternalLinkConfirmDialog()
         // First run: the onboarding layer sits over the shell until an identity
         // exists. It is not dismissable — posting without a key would fail later
         // with a worse message than "choose how to sign".

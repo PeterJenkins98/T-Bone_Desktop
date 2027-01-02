@@ -77,7 +77,11 @@ class MediaService(private val core: AppCore) {
 
     private fun diskCache(url: String): ByteArray? = runCatching {
         val f = cacheFile(url)
-        if (f.isFile && f.length() > 0) f.readBytes() else null
+        if (f.isFile && f.length() > 0) {
+            // Refresh mtime so the cap eviction below approximates LRU.
+            runCatching { f.setLastModified(System.currentTimeMillis()) }
+            f.readBytes()
+        } else null
     }.getOrNull()
 
     private fun fetch(url: String): ByteArray {
@@ -88,6 +92,7 @@ class MediaService(private val core: AppCore) {
             val f = cacheFile(url)
             f.parentFile?.mkdirs()
             f.writeBytes(bytes)
+            enforceCacheCap()
         }
         return bytes
     }
@@ -130,6 +135,29 @@ class MediaService(private val core: AppCore) {
         synchronized(memory) { memory.clear() }
         runCatching { File(core.dataDir, "media").deleteRecursively() }
         _updates.value = _updates.value + 1
+    }
+
+    /**
+     * Evicts oldest-on-disk media files until the cache fits the active
+     * [social.tbone.core.settings.CachePreset] budget (F4). Called after
+     * each fetch and whenever the preset changes. Best-effort: failures are
+     * logged, never surfaced into the image pipeline.
+     */
+    fun enforceCacheCap() {
+        runCatching {
+            val dir = File(core.dataDir, "media")
+            val files = dir.listFiles()?.filter { it.isFile } ?: return
+            var total = files.sumOf { it.length() }
+            val cap = core.settings.cachePreset.value.mediaDiskBytes
+            if (total <= cap) return
+            val oldestFirst = files.sortedBy { it.lastModified() }
+            for (f in oldestFirst) {
+                if (total <= cap) break
+                val len = f.length()
+                if (runCatching { f.delete() }.getOrDefault(false)) total -= len
+            }
+            if (total < cap) Log.d("MediaService", "cache cap enforced: $total bytes (cap $cap)")
+        }.onFailure { Log.w("MediaService", "cache cap failed: ${it.message}") }
     }
 
     fun cacheSizeBytes(): Long = runCatching {

@@ -30,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import social.tbone.core.net.Transport
 import social.tbone.core.settings.AvatarMode
+import social.tbone.core.settings.CachePreset
+import social.tbone.core.settings.SettingsCatalog
 import social.tbone.core.settings.ImageLoadMode
 import social.tbone.core.settings.OrbotHelper
 import social.tbone.core.settings.ThemeMode
@@ -46,6 +48,9 @@ import social.tbone.desktop.app.launchAction
  * Settings — port of upstream's `SettingsScreen`, restricted to the settings that
  * mean something on a desktop, with the Android-only ones called out instead of
  * silently missing.
+ *
+ * A search field (F4, via SettingsCatalog) filters sections by keyword —
+ * searching never unlocks PIN-gated controls.
  *
  * Sections kept: appearance (light/dark/cream + accent), media (inline images,
  * avatar style), privacy (Tor/proxy status, app lock PIN), content filters
@@ -70,6 +75,9 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
     val account by app.accounts.activeAccount.collectAsState()
     val relayStatuses by app.relayStatuses.collectAsState()
     val transport by app.transportStatus.collectAsState()
+    val cachePreset by app.settings.cachePreset.collectAsState()
+    val confirmLinks by app.settings.confirmExternalLinks.collectAsState()
+    val clientTag by app.settings.clientTagEnabled.collectAsState()
 
     var newRelay by remember { mutableStateOf("") }
     var newBlock by remember { mutableStateOf("") }
@@ -79,10 +87,13 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     var confirmWipe by remember { mutableStateOf(false) }
     var backupPass by remember { mutableStateOf("") }
+    var settingsQuery by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("SETTINGS", style = Type.title, color = colors.text)
+            Spacer(Modifier.width(16.dp))
+            BoneTextField(settingsQuery, { settingsQuery = it }, Modifier.width(260.dp), placeholder = "search settings…")
             Spacer(Modifier.weight(1f))
             message?.let { Text(it, style = Type.metaDim, color = colors.textDim) }
         }
@@ -90,6 +101,7 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(18.dp)) {
 
             // ── Appearance ────────────────────────────────────────────────────
+            if (SettingsCatalog.matches(SettingsCatalog.APPEARANCE, settingsQuery)) {
             SectionLabel("appearance")
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -112,8 +124,10 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
                 BoneButton("reset") { app.settings.setAccentColor(null) }
             }
             Spacer(Modifier.height(16.dp))
+            }
 
             // ── Media ─────────────────────────────────────────────────────────
+            if (SettingsCatalog.matches(SettingsCatalog.MEDIA, settingsQuery)) {
             SectionLabel("media")
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -129,6 +143,19 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
                     BoneButton(m.label, primary = avatarMode == m) { app.settings.setAvatarMode(m) }
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                SectionLabel("cache preset", Modifier.width(120.dp))
+                CachePreset.entries.forEach { p ->
+                    BoneButton(p.shortLabel, primary = cachePreset == p) { app.settings.setCachePreset(p) }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "${cachePreset.summary} · ${cachePreset.approxTotalLabel} total budget. " +
+                    "Oldest cached images are evicted first when the cap is exceeded.",
+                style = Type.caption, color = colors.textMute,
+            )
             Spacer(Modifier.height(6.dp))
             Text(
                 "Animated (GIF) avatars are not supported on desktop: the JVM image " +
@@ -136,8 +163,10 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
                 style = Type.caption, color = colors.textMute,
             )
             Spacer(Modifier.height(16.dp))
+            }
 
             // ── Privacy ───────────────────────────────────────────────────────
+            if (SettingsCatalog.matches(SettingsCatalog.PRIVACY, settingsQuery)) {
             SectionLabel("privacy")
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -183,6 +212,22 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
             )
             Spacer(Modifier.height(4.dp))
             Text(app.masterKeyBackendLabel, style = Type.caption, color = colors.textMute)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                BoneButton(if (confirmLinks) "confirm links: on" else "confirm links: off", primary = confirmLinks) {
+                    app.settings.setConfirmExternalLinks(!confirmLinks)
+                }
+                BoneButton(if (clientTag) "client tag: on" else "client tag: off", primary = clientTag) {
+                    app.settings.setClientTagEnabled(!clientTag)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Confirm links asks before opening http(s) links in your browser. " +
+                    "The client tag adds a [\"client\",\"T-Bone\"] tag to notes you publish " +
+                    "(never on proof-of-work notes, whose tags are part of the proof).",
+                style = Type.caption, color = colors.textMute,
+            )
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionLabel("app lock pin", Modifier.width(120.dp))
@@ -207,8 +252,10 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
                 style = Type.caption, color = colors.textMute,
             )
             Spacer(Modifier.height(16.dp))
+            }
 
             // ── Content filters ───────────────────────────────────────────────
+            if (SettingsCatalog.matches(SettingsCatalog.CONTENT_FILTERS, settingsQuery)) {
             SectionLabel("content filters")
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -244,8 +291,10 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
                 onRemove = { app.settings.setBleepWords(bleepWords - it) },
             )
             Spacer(Modifier.height(16.dp))
+            }
 
             // ── Relays ────────────────────────────────────────────────────────
+            if (SettingsCatalog.matches(SettingsCatalog.RELAYS, settingsQuery)) {
             SectionLabel("relays (nip-65)")
             Spacer(Modifier.height(8.dp))
             account?.relays?.forEach { url ->
@@ -291,8 +340,10 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(16.dp))
+            }
 
             // ── Notifications ─────────────────────────────────────────────────
+            if (SettingsCatalog.matches(SettingsCatalog.NOTIFICATIONS, settingsQuery)) {
             SectionLabel("notification types")
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -318,8 +369,10 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
                 )
             }
             Spacer(Modifier.height(16.dp))
+            }
 
             // ── Account / signer ──────────────────────────────────────────────
+            if (SettingsCatalog.matches(SettingsCatalog.ACCOUNT, settingsQuery)) {
             SectionLabel("account")
             Spacer(Modifier.height(8.dp))
             if (account == null) {
@@ -348,8 +401,10 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
                 )
             }
             Spacer(Modifier.height(16.dp))
+            }
 
             // ── Data ──────────────────────────────────────────────────────────
+            if (SettingsCatalog.matches(SettingsCatalog.DATA, settingsQuery)) {
             SectionLabel("data")
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -414,8 +469,15 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
                 style = Type.caption, color = colors.textMute,
             )
             Spacer(Modifier.height(16.dp))
+            }
+
+            if (SettingsCatalog.matching(settingsQuery).isEmpty()) {
+                Text("no settings match \u201c$settingsQuery\u201d", style = Type.metaDim, color = colors.textMute)
+                Spacer(Modifier.height(8.dp))
+            }
 
             // ── About ─────────────────────────────────────────────────────────
+            if (SettingsCatalog.matches(SettingsCatalog.ABOUT, settingsQuery)) {
             SectionLabel("about")
             Spacer(Modifier.height(8.dp))
             Text(
@@ -429,6 +491,7 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
                 style = Type.caption, color = colors.textMute,
             )
             Spacer(Modifier.height(24.dp))
+            }
         }
     }
 }

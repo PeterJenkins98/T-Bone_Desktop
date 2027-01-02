@@ -24,6 +24,11 @@ import java.io.File
  */
 object DesktopUx {
 
+    /** Set by AppCore from the F4 confirm-links setting; queried on every open. */
+    var confirmRequired: () -> Boolean = { false }
+
+    private var pendingExternalLink by mutableStateOf<String?>(null)
+
     fun openExternal(url: String) {
         // F8 link cleaning at the single choke point: every browser hand-off
         // (feed links, profile links, composer previews) passes through here.
@@ -32,6 +37,17 @@ object DesktopUx {
         } else {
             url
         }
+        // F4 confirm-external-links: web links wait for the dialog (mounted
+        // by AppShell); non-web schemes hand off immediately as before.
+        val isWeb = cleaned.startsWith("http://") || cleaned.startsWith("https://")
+        if (isWeb && confirmRequired()) {
+            pendingExternalLink = cleaned
+        } else {
+            openNow(cleaned)
+        }
+    }
+
+    private fun openNow(cleaned: String) {
         runCatching {
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
                 Desktop.getDesktop().browse(java.net.URI(cleaned))
@@ -40,6 +56,27 @@ object DesktopUx {
                 Log.w("DesktopUx", "no browser available to open $cleaned")
             }
         }.onFailure { Log.w("DesktopUx", "could not open $cleaned: ${it.message}") }
+    }
+
+    /** Confirmation dialog for an http(s) link held by [openExternal]; no-op when idle. */
+    @Composable
+    fun ExternalLinkConfirmDialog() {
+        val url = pendingExternalLink ?: return
+        AlertDialog(
+            onDismissRequest = { pendingExternalLink = null },
+            title = { Text("OPEN EXTERNAL LINK?", style = Type.button, color = colors.text) },
+            text = { Text(url, style = Type.bodyDim, color = colors.textDim) },
+            confirmButton = {
+                BoneButton("open in browser", primary = true) {
+                    pendingExternalLink = null
+                    openNow(url)
+                }
+            },
+            dismissButton = {
+                BoneButton("cancel") { pendingExternalLink = null }
+            },
+            containerColor = colors.surface,
+        )
     }
 
     /** Native "save as" dialog; returns the chosen file or null if cancelled. */

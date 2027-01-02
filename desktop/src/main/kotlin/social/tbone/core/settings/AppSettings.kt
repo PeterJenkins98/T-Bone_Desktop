@@ -98,12 +98,27 @@ class AppSettings(private val store: SettingsStore) {
     private val _osNotifications = MutableStateFlow(store.getBoolean(KEY_OS_NOTIFICATIONS, true))
     val osNotifications: StateFlow<Boolean> = _osNotifications.asStateFlow()
 
+    /** Ask before opening http(s) links in the browser (F4; upstream
+     *  `confirm_external_links`, default off there too). */
+    private val _confirmExternalLinks = MutableStateFlow(store.getBoolean(KEY_CONFIRM_LINKS, false))
+    val confirmExternalLinks: StateFlow<Boolean> = _confirmExternalLinks.asStateFlow()
+
+    /** Add a ["client","T-Bone"] tag to signed events (F4; upstream
+     *  `client_tag_enabled`, default on there too; never on PoW events). */
+    private val _clientTagEnabled = MutableStateFlow(store.getBoolean(KEY_CLIENT_TAG, true))
+    val clientTagEnabled: StateFlow<Boolean> = _clientTagEnabled.asStateFlow()
+
     // ── Media ─────────────────────────────────────────────────────────────────
     private val _imageLoadMode = MutableStateFlow(ImageLoadMode.fromPref(store.getString(KEY_IMAGE_MODE)))
     val imageLoadMode: StateFlow<ImageLoadMode> = _imageLoadMode.asStateFlow()
 
     private val _avatarMode = MutableStateFlow(AvatarMode.fromPref(store.getString(KEY_AVATAR_MODE)))
     val avatarMode: StateFlow<AvatarMode> = _avatarMode.asStateFlow()
+
+    /** Media-cache size preset (F4; see [CachePreset]). Default BALANCED,
+     *  mirroring upstream's `DEFAULT_CACHE_PRESET`. */
+    private val _cachePreset = MutableStateFlow(CachePreset.fromPref(store.getString(KEY_CACHE_PRESET)))
+    val cachePreset: StateFlow<CachePreset> = _cachePreset.asStateFlow()
 
     // ── Content filtering ─────────────────────────────────────────────────────
     private val _blockedPubkeys = MutableStateFlow(store.getStringSet(KEY_BLOCKED))
@@ -160,6 +175,21 @@ class AppSettings(private val store: SettingsStore) {
     fun setOsNotifications(enabled: Boolean) {
         store.putBoolean(KEY_OS_NOTIFICATIONS, enabled)
         _osNotifications.value = enabled
+    }
+
+    fun setConfirmExternalLinks(enabled: Boolean) {
+        store.putBoolean(KEY_CONFIRM_LINKS, enabled)
+        _confirmExternalLinks.value = enabled
+    }
+
+    fun setClientTagEnabled(enabled: Boolean) {
+        store.putBoolean(KEY_CLIENT_TAG, enabled)
+        _clientTagEnabled.value = enabled
+    }
+
+    fun setCachePreset(preset: CachePreset) {
+        store.putString(KEY_CACHE_PRESET, preset.prefValue)
+        _cachePreset.value = preset
     }
 
     fun setImageLoadMode(mode: ImageLoadMode) {
@@ -230,6 +260,9 @@ class AppSettings(private val store: SettingsStore) {
         const val KEY_TOR_KILL_SWITCH = "tor_kill_switch"
         const val KEY_TOR_MODE = "tor_mode"
         const val KEY_OS_NOTIFICATIONS = "os_notifications"
+        const val KEY_CONFIRM_LINKS = "confirm_external_links"
+        const val KEY_CLIENT_TAG = "client_tag_enabled"
+        const val KEY_CACHE_PRESET = "cache_preset"
         const val KEY_TOR_SET = "tor_explicitly_set"
         const val KEY_IMAGE_MODE = "image_load_mode"
         const val KEY_AVATAR_MODE = "avatar_mode"
