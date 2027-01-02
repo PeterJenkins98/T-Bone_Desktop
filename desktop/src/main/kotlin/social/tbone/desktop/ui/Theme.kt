@@ -37,6 +37,8 @@ object Palette {
     val TextMute = Color(0xFF6B6862)
     val Warn = Color(0xFFE89A4A)
     val Danger = Color(0xFFD96A5A)
+    /** Fixed "connected/healthy" green — status lights never follow the accent. */
+    val Ok = Color(0xFF3FB950)
     val Link = Color(0xFF82C8FF)
     val Accent = Color(0xFF7FDE6B)
     val DefaultAccent = Color(0xFF7FDE6B)
@@ -55,6 +57,7 @@ data class ThemeColors(
     val textMute: Color = Palette.TextMute,
     val warn: Color = Palette.Warn,
     val danger: Color = Palette.Danger,
+    val ok: Color = Palette.Ok,
     val link: Color = Palette.Link,
     val accent: Color = Palette.Accent,
     val accentBg: Color = Color(0x0A7FDE6B),
@@ -80,6 +83,7 @@ fun themeColors(mode: ThemeMode, accentHex: String?): ThemeColors {
             textMute = Color(0xFF8A8780),
             warn = Color(0xFFB26A1F),
             danger = Color(0xFFC74B3D),
+            ok = Color(0xFF1E8E46),
             link = Color(0xFF1E6FB8),
             accent = accent,
             accentBg = accentBg,
@@ -97,6 +101,7 @@ fun themeColors(mode: ThemeMode, accentHex: String?): ThemeColors {
             textMute = Color(0xFF6A5E44),
             warn = Color(0xFFA8641B),
             danger = Color(0xFFB23A2C),
+            ok = Color(0xFF2F7A33),
             link = Color(0xFF1E63A5),
             accent = accent,
             accentBg = accentBg,

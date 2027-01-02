@@ -83,12 +83,17 @@ class AppSettings(private val store: SettingsStore) {
     /**
      * Upstream's `tor_kill_switch` key. On Android it defaults off and only
      * gates the Blossom-upload preflight (its UI says so plainly). On desktop
-     * the app routes relays+media itself, so the switch is network-wide here
-     * and defaults ON: when Tor is on but no proxy answers, connecting is
-     * refused instead of silently falling back to the clearnet. Turning it
-     * off restores an explicit, labelled clearnet fallback.
+     * the app routes relays+media itself, so the switch is network-wide here:
+     * when Tor is on but no proxy answers, connecting is refused instead of
+     * silently falling back to the clearnet. Turning it off restores an
+     * explicit, labelled clearnet fallback.
+     *
+     * Default (user correction, 2026-12-29): ON only when Tor is actually
+     * configured on this device, OFF otherwise — AppCore seeds the persisted
+     * value via [seedTorKillSwitchDefault] at start-up. Until seeded (or for
+     * a standalone AppSettings) the unseeded default is off.
      */
-    private val _torKillSwitch = MutableStateFlow(store.getBoolean(KEY_TOR_KILL_SWITCH, true))
+    private val _torKillSwitch = MutableStateFlow(store.getBoolean(KEY_TOR_KILL_SWITCH, false))
     val torKillSwitch: StateFlow<Boolean> = _torKillSwitch.asStateFlow()
 
     private val _torMode = MutableStateFlow(TorMode.fromPref(store.getString(KEY_TOR_MODE)))
@@ -194,6 +199,18 @@ class AppSettings(private val store: SettingsStore) {
     fun setTorKillSwitch(enabled: Boolean) {
         store.putBoolean(KEY_TOR_KILL_SWITCH, enabled)
         _torKillSwitch.value = enabled
+    }
+
+    /**
+     * Seeds the kill-switch default once, before the user has ever chosen:
+     * ON when Tor is configured on this device ([torConfigured]), otherwise
+     * left off *without persisting* — so installing/providing a tor binary
+     * later still seeds ON at the next start. A persisted user choice is
+     * never overwritten.
+     */
+    fun seedTorKillSwitchDefault(torConfigured: Boolean) {
+        if (store.has(KEY_TOR_KILL_SWITCH)) return
+        if (torConfigured) setTorKillSwitch(true)
     }
 
     fun setTorMode(mode: TorMode) {

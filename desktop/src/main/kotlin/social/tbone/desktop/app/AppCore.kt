@@ -264,6 +264,14 @@ class AppCore(val dataDir: File) {
             .onFailure { Log.w("AppCore", "BIP-39 phrase list unavailable: ${it.message}") }
         Log.initFileLogging(File(dataDir, "logs"))
         startupMetrics.onProcessStart()
+
+        // Tor kill-switch default (user correction): ON only when Tor is
+        // configured on this device — PROXY mode (user's own Tor) or a
+        // resolvable bundled binary — OFF otherwise. Never overwrites a
+        // persisted user choice (see AppSettings.seedTorKillSwitchDefault).
+        settings.seedTorKillSwitchDefault(
+            torConfigured = settings.torMode.value == TorMode.PROXY || torManager.findBinary() != null,
+        )
         Log.i("AppCore", "starting; data dir = ${dataDir.absolutePath}")
 
         accounts.load()

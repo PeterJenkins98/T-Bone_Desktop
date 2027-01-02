@@ -67,6 +67,7 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
     val torKill by app.settings.torKillSwitch.collectAsState()
     val torMode by app.settings.torMode.collectAsState()
     val osNotifications by app.settings.osNotifications.collectAsState()
+    val notifTypes by app.settings.notificationEnabledTypes.collectAsState()
     val imageMode by app.settings.imageLoadMode.collectAsState()
     val avatarMode by app.settings.avatarMode.collectAsState()
     val blocked by app.settings.blockedPubkeys.collectAsState()
@@ -216,7 +217,8 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
                 "Bundled mode starts the app's own tor process (install one via your distro, " +
                     "e.g. `sudo apt install tor`, or drop a binary at <data-dir>/tor/tor). Proxy " +
                     "mode uses a Tor you run: 127.0.0.1:8118 (HTTP CONNECT, no DNS leak) or " +
-                    "9050/9150 (SOCKS). With the kill switch on (default), Tor-on with no proxy " +
+                    "9050/9150 (SOCKS). With the kill switch on (the default when Tor is " +
+                    "configured on this device; off by default when it isn't), Tor-on with no proxy " +
                     "answering blocks relay and media traffic — it never silently falls back " +
                     "to the clearnet. Switch it off and the status row says FALLBACK when that happens.",
                 style = Type.caption, color = colors.textMute,
@@ -380,9 +382,10 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
                             .width(6.dp)
                             .height(6.dp)
                             .background(
+                                // Same always-green/red rule as the sidebar lights.
                                 when (relayStatuses[url]) {
-                                    social.tbone.core.nostr.relay.RelayStatus.CONNECTED -> colors.accent
-                                    social.tbone.core.nostr.relay.RelayStatus.CONNECTING -> colors.warn
+                                    social.tbone.core.nostr.relay.RelayStatus.CONNECTED -> colors.ok
+                                    social.tbone.core.nostr.relay.RelayStatus.CONNECTING -> colors.danger
                                     social.tbone.core.nostr.relay.RelayStatus.DISCONNECTED -> colors.danger
                                     null -> colors.textMute
                                 }
@@ -424,7 +427,11 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NotifKind.entries.forEach { k ->
-                    val enabled = app.settings.notificationEnabledTypes.value
+                    // Must be the collected state, not .value: a raw StateFlow
+                    // read doesn't subscribe this composition, so the buttons
+                    // looked dead until some other flow (e.g. the OS toggle)
+                    // happened to recompose the screen.
+                    val enabled = notifTypes
                     val active = enabled.isEmpty() || k.label in enabled
                     BoneButton(k.label, primary = active) {
                         val next = if (enabled.isEmpty()) NotifKind.entries.map { it.label }.toSet() - k.label

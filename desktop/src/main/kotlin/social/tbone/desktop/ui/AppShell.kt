@@ -277,9 +277,12 @@ private fun Sidebar(
                             .size(6.dp)
                             .clip(CircleShape)
                             .background(
+                                // Status lights are always green/red, whatever
+                                // the accent: green = connected, red = not
+                                // (connecting or disconnected).
                                 when (status) {
-                                    RelayStatus.CONNECTED -> colors.accent
-                                    RelayStatus.CONNECTING -> colors.warn
+                                    RelayStatus.CONNECTED -> colors.ok
+                                    RelayStatus.CONNECTING -> colors.danger
                                     RelayStatus.DISCONNECTED -> colors.danger
                                 }
                             )
