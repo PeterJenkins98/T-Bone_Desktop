@@ -77,4 +77,34 @@ class TransportModeTest {
         val client = Transport.buildClient(TransportMode.Clearnet())
         assertNull(client.proxy)
     }
+
+    @Test
+    fun loopbackUrlsAreRecognised() {
+        // Amber Desktop's embedded local bunker relay.
+        assertTrue(Transport.isLoopbackUrl("ws://127.0.0.1:7777/"))
+        assertTrue(Transport.isLoopbackUrl("ws://127.0.0.2:7777/"))
+        assertTrue(Transport.isLoopbackUrl("wss://localhost:7777/"))
+        assertTrue(Transport.isLoopbackUrl("ws://[::1]:7777/"))
+        assertTrue(!Transport.isLoopbackUrl("wss://relay.example.com/"))
+        assertTrue(!Transport.isLoopbackUrl("ws://127.0.0.1.evil.example/"))
+        assertTrue(!Transport.isLoopbackUrl("not a url"))
+    }
+
+    @Test
+    fun loopbackRelayBypassesProxyAndBlock() {
+        // Even in Blocked mode (Tor on, kill switch on, no proxy) a loopback
+        // relay gets a direct client — it never leaves this machine.
+        val blocked = Transport.buildClientFor(
+            "ws://127.0.0.1:7777/",
+            TransportMode.Blocked("no proxy, kill switch on"),
+        )
+        assertNull(blocked.proxy)
+        assertTrue(blocked.proxySelector !is FailClosedProxySelector)
+
+        val remote = Transport.buildClientFor(
+            "wss://relay.example.com/",
+            TransportMode.Blocked("no proxy, kill switch on"),
+        )
+        assertTrue(remote.proxySelector is FailClosedProxySelector)
+    }
 }

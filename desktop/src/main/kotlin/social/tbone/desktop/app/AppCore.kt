@@ -107,7 +107,9 @@ class AppCore(val dataDir: File) {
 
     val pool = RelayPool(
         scope = scope,
-        connectionFactory = { url -> RelayConnection(url, Transport.buildClient(transportMode)) },
+        // Loopback relays (e.g. Amber Desktop's local bunker relay) bypass
+        // the Tor proxy — see Transport.isLoopbackUrl.
+        connectionFactory = { url -> RelayConnection(url, Transport.buildClientFor(url, transportMode)) },
     )
 
     val relayStatuses: StateFlow<Map<String, RelayStatus>> get() = pool.relayStatuses

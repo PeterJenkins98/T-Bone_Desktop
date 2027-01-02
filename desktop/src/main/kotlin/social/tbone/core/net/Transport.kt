@@ -123,10 +123,34 @@ object Transport {
             }
             .build()
 
+    /**
+     * True for ws/wss/http(s) URLs whose host is this machine (loopback).
+     * Same-machine services — e.g. Amber Desktop's embedded local bunker
+     * relay at `ws://127.0.0.1:7777` — must never be routed through a
+     * Tor/SOCKS proxy (the proxy would try to reach *its own* localhost),
+     * and the fail-closed selector in [TransportMode.Blocked] must not
+     * refuse a purely local connection. Loopback traffic has no network
+     * egress, so a direct client is always safe for these URLs.
+     */
+    fun isLoopbackUrl(url: String): Boolean = runCatching {
+        val host = URI(url).host?.lowercase() ?: return false
+        host == "localhost" || host == "::1" || host == "[::1]" || LOOPBACK_V4.matches(host)
+    }.getOrDefault(false)
+
+    private val LOOPBACK_V4 = Regex("""127\.\d{1,3}\.\d{1,3}\.\d{1,3}""")
+
+    /**
+     * Client for [url] under [mode]: direct clearnet for loopback URLs
+     * (see [isLoopbackUrl]), otherwise the mode's client.
+     */
+    fun buildClientFor(url: String, mode: TransportMode): OkHttpClient =
+        if (isLoopbackUrl(url)) buildClient(TransportMode.Clearnet()) else buildClient(mode)
+
     /** Builds the pool's connection factory for the given mode. */
     fun factory(mode: TransportMode): (String) -> RelayConnection {
         val client = buildClient(mode)
-        return { url -> RelayConnection(url, client) }
+        val directClient by lazy { buildClient(TransportMode.Clearnet()) }
+        return { url -> RelayConnection(url, if (isLoopbackUrl(url)) directClient else client) }
     }
 
     /**
