@@ -1,8 +1,12 @@
 # Full-parity roadmap: T-Bone Desktop → Android parity
 
-Status: APPROVED PLAN (decisions 2026-12-29) — **F1+F2 landed locally**
-(79 tests: 78 pass, 1 skipped headless; verified on Debian trixie x86_64,
-JDK 17). First push awaits the SSH deploy key on GitHub. Next slice: F3.
+Status: APPROVED PLAN (decisions 2026-12-29) — **superseded for sequencing by
+`DEPENDENCY-ROADMAP-0.6.4.md` (2026-12-29)**; decisions D1–D4, the F1–F4 designs
+below, and §9's honest-impossible list still stand. F1–F4 + F6 + LinkCleaner
+have since landed (HEAD `97453e5`, 115 tests, 1 skipped); local `main` is 5
+commits ahead of `origin/main` and is held unpushed pending explicit go-ahead.
+Next slices per the dependency plan: F5 diagnostics (G0.2), then F7 PIN
+hardening (G0.3).
 Baseline pinned: Android `toddsmith456/T-Bone-` at `08e73db`
 (Release 0.6.4, versionCode 80). Desktop HEAD at plan time: `ffcbd47`
 (ported from Android v0.3.36, `9c350e3cc0b68818f62cb2360176d4f9957df981`).
