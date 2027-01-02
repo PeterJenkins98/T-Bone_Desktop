@@ -213,7 +213,7 @@ jobs:
           files: dist/*
           fail_on_unmatched_files: false
           body: |
-            T-Bone Desktop 0.5.0 — Layer 0 foundations release (Compose Multiplatform port tracking upstream T-Bone 0.6.4).
+            T-Bone Desktop 0.5.1 — Layer 0 foundations release (Compose Multiplatform port tracking upstream T-Bone 0.6.4). Supersedes 0.5.0, whose package filenames were mislabeled 0.4.0 (hardcoded jpackage version; now single-sourced).
 
             Highlights since 0.4.0: NIP-46 bunker signing live-verified against Amber Desktop (including local bunker relays and the spec-correct NIP-44 implementation), F5 diagnostics export with log redaction at the write site, F7 PIN hardening (persistent attempt limiter, idle auto-lock, screen time, duress PIN with a wipe-scope registry), settings search with cache presets and a confirm-links gate, the client tag on published notes, and the T-Bone app/window icon. Still included from 0.4.0: bundled Tor with a fail-closed kill switch, Secret Service keyring storage with verified migration, Android-compatible encrypted vault backups (export/import from Settings), OS desktop notifications, and link cleaning on outbound URLs.
 

@@ -8,7 +8,12 @@ plugins {
 }
 
 group = "social.tbone"
-version = "0.5.0"
+version = "0.5.1"
+
+// Single source for the package version: jpackage filenames must track the
+// project version (a hardcoded packageVersion once shipped 0.4.0-named
+// assets under the v0.5.0 tag). Full version contract lands at G0.5.
+val appPackageVersion = version.toString()
 
 kotlin {
     jvmToolchain(17)
@@ -69,7 +74,7 @@ compose.desktop {
                 "jdk.management",
             )
             packageName = "t-bone-desktop"
-            packageVersion = "0.4.0"
+            packageVersion = appPackageVersion
             description = "T-Bone Desktop: privacy-first Nostr client (Compose Multiplatform port tracking upstream T-Bone 0.6.4)"
             vendor = "T-Bone Desktop contributors"
             copyright = "MIT License. Portions Copyright (c) 2026 daomah (bony), T-Bone contributors."
