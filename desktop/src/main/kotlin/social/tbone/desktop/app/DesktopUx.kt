@@ -1,8 +1,19 @@
 package social.tbone.desktop.app
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import social.tbone.core.diagnostics.DiagnosticsOptions
+import social.tbone.core.diagnostics.DiagnosticsReport
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -115,6 +126,85 @@ object DesktopUx {
             if (Desktop.isDesktopSupported()) Desktop.getDesktop().open(file.parentFile ?: file)
         }
     }
+}
+
+/**
+ * F5 diagnostics export dialog (G0.2): logs and performance are independent
+ * toggles, as upstream; the log section can be narrowed to WARN/ERROR and a
+ * time range. Everything written has been redacted (relay hosts only — no
+ * paths, ids or keys); the performance block is counts and timings only.
+ */
+@Composable
+fun DiagnosticsDialog(app: AppCore, onMessage: (String) -> Unit, onDismiss: () -> Unit) {
+    var includeLogs by remember { mutableStateOf(true) }
+    var crashesOnly by remember { mutableStateOf(false) }
+    var includePerformance by remember { mutableStateOf(true) }
+    var rangeMs by remember { mutableStateOf(0L) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("SHARE DIAGNOSTICS", style = Type.button, color = colors.text) },
+        text = {
+            Column {
+                Text(
+                    "Log text is redacted before writing (relay hosts only — no paths, " +
+                        "pubkeys, event ids or secrets). Performance is counts and timings only.",
+                    style = Type.caption, color = colors.textMute,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row {
+                    BoneButton(if (includeLogs) "logs: on" else "logs: off", primary = includeLogs) {
+                        includeLogs = !includeLogs
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    BoneButton(
+                        if (crashesOnly) "crashes only: on" else "crashes only: off",
+                        primary = crashesOnly, enabled = includeLogs,
+                    ) { crashesOnly = !crashesOnly }
+                    Spacer(Modifier.width(8.dp))
+                    BoneButton(
+                        if (includePerformance) "performance: on" else "performance: off",
+                        primary = includePerformance,
+                    ) { includePerformance = !includePerformance }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row {
+                    Text("range:  ", style = Type.caption, color = colors.textMute)
+                    BoneButton("all", primary = rangeMs == 0L) { rangeMs = 0L }
+                    Spacer(Modifier.width(6.dp))
+                    BoneButton("last hour", primary = rangeMs == 3_600_000L) { rangeMs = 3_600_000L }
+                    Spacer(Modifier.width(6.dp))
+                    BoneButton("last 24h", primary = rangeMs == 86_400_000L) { rangeMs = 86_400_000L }
+                }
+            }
+        },
+        confirmButton = {
+            BoneButton("save diagnostics…", primary = true) {
+                val options = DiagnosticsOptions(
+                    includeLogs = includeLogs,
+                    crashesOnly = crashesOnly,
+                    includePerformance = includePerformance,
+                    rangeMs = rangeMs,
+                )
+                val text = app.buildDiagnostics(options)
+                val name = DiagnosticsReport.suggestedFileName(options)
+                app.scope.launch(Dispatchers.IO) {
+                    val dest = DesktopUx.chooseSaveFile("Export diagnostics", name)
+                    if (dest == null) {
+                        onMessage("diagnostics export cancelled")
+                    } else {
+                        runCatching { dest.writeText(text, Charsets.UTF_8) }.fold(
+                            onSuccess = { onMessage("diagnostics saved to ${dest.name}") },
+                            onFailure = { onMessage("diagnostics export failed: ${it.message}") },
+                        )
+                    }
+                }
+                onDismiss()
+            }
+        },
+        dismissButton = { BoneButton("cancel", onClick = onDismiss) },
+        containerColor = colors.surface,
+    )
 }
 
 /** Shared error surface: nothing fails silently in the UI. */

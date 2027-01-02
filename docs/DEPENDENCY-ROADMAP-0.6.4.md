@@ -87,14 +87,14 @@ Release metadata (G9.1) ─────► Update Center (G9.4)
 
 ## Layer 0 — Finish the foundations (closeout, not new features)
 
-### G0.1 Baseline feature registry refresh
+### G0.1 Baseline feature registry refresh — ✅ done 2026-12-29
 - **Goal:** one table mapping every Android 0.6.4 feature → desktop status
   (done / core-landed / absent / honest-impossible), with the owning goal ID
   from this plan. `PARITY.md`'s header still says "v0.3.36 baseline" and a few
   rows predate F1–F4 (e.g. RPM/AppImage, NIP-46 verification) — correct them.
 - **Gate:** every row in `docs/PARITY.md` and this plan agrees with HEAD.
 
-### G0.2 F5 — Diagnostics, log redaction, startup metrics
+### G0.2 F5 — Diagnostics, log redaction, startup metrics — ✅ done 2026-12-29
 - **Why first:** every later network/media feature needs trustworthy,
   privacy-safe logs to debug against real relays and devices.
 - Port upstream `docs/privacy-diagnostics.md` semantics: export dialog with

@@ -104,6 +104,9 @@ class FeedService(private val core: AppCore) {
     @Volatile private var running = false
     private var currentAccount: Account? = null
 
+    /** F5 metrics token for the in-flight feed load (0 = none). */
+    private var feedLoadStartedAtMs = 0L
+
     // ── Lifecycle ─────────────────────────────────────────────────────────────
 
     fun start() {
@@ -136,6 +139,18 @@ class FeedService(private val core: AppCore) {
 
     // ── Feed loading ──────────────────────────────────────────────────────────
 
+    /** Single settle choke point: records the F5 timing sample exactly once per load. */
+    private fun markSettled(timedOut: Boolean) {
+        if (feedSettled) return
+        feedSettled = true
+        val startedAt = feedLoadStartedAtMs
+        feedLoadStartedAtMs = 0L
+        if (startedAt > 0L) {
+            if (timedOut) core.startupMetrics.feedTimedOut(startedAt)
+            else core.startupMetrics.feedFirstEvent(startedAt)
+        }
+    }
+
     private fun resetSubscriptions() {
         activeSubIds.clear()
         unsub(feedSubId); feedSubId = null
@@ -157,6 +172,7 @@ class FeedService(private val core: AppCore) {
 
     private fun loadFeed(account: Account, clearEvents: Boolean = true) {
         resetSubscriptions()
+        feedLoadStartedAtMs = core.startupMetrics.onFeedLoadStart()
         synchronized(feedEvents) { if (clearEvents) feedEvents.clear() }
 
         _ui.update {
@@ -210,7 +226,7 @@ class FeedService(private val core: AppCore) {
         core.scope.launch {
             delay(SETTLE_TIMEOUT_MS)
             if (!feedSettled) {
-                feedSettled = true
+                markSettled(timedOut = true)
                 flushBuffer()
             }
             _ui.update { if (it.isLoading) it.copy(isLoading = false) else it }
@@ -219,6 +235,7 @@ class FeedService(private val core: AppCore) {
 
     private fun loadGlobalFeed(account: Account) {
         resetSubscriptions()
+        feedLoadStartedAtMs = core.startupMetrics.onFeedLoadStart()
         synchronized(feedEvents) { feedEvents.clear() }
         lastLoadedPubkey = null
         _ui.update { it.copy(events = emptyList(), isLoading = true, error = null) }
@@ -231,7 +248,7 @@ class FeedService(private val core: AppCore) {
 
         core.scope.launch {
             delay(SETTLE_TIMEOUT_MS)
-            if (!feedSettled) { feedSettled = true; flushBuffer() }
+            if (!feedSettled) { markSettled(timedOut = true); flushBuffer() }
             _ui.update { if (it.isLoading) it.copy(isLoading = false) else it }
         }
     }
@@ -284,12 +301,12 @@ class FeedService(private val core: AppCore) {
                             }
                         }
                         msg.subscriptionId == feedSubId && followsReceived && !feedSettled -> {
-                            feedSettled = true
+                            markSettled(timedOut = false)
                             flushBuffer()
                             _ui.update { it.copy(isLoading = false) }
                         }
                         msg.subscriptionId == followSubId && !followsReceived && !feedSettled -> {
-                            feedSettled = true
+                            markSettled(timedOut = false)
                             flushBuffer()
                             _ui.update { it.copy(isLoading = false) }
                         }

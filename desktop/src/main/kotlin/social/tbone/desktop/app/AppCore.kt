@@ -130,6 +130,9 @@ class AppCore(val dataDir: File) {
     val media = MediaService(this)
     val notifications = NotificationsService(this)
 
+    /** In-memory startup/feed counters for the F5 diagnostics export. */
+    val startupMetrics = social.tbone.core.diagnostics.StartupMetrics()
+
     /** Set once the user finishes the first-run flow (or immediately if an account exists). */
     private val _onboardingDone = MutableStateFlow(false)
     val onboardingDone: StateFlow<Boolean> = _onboardingDone.asStateFlow()
@@ -140,6 +143,7 @@ class AppCore(val dataDir: File) {
         runCatching { Phrase.init() }
             .onFailure { Log.w("AppCore", "BIP-39 phrase list unavailable: ${it.message}") }
         Log.initFileLogging(File(dataDir, "logs"))
+        startupMetrics.onProcessStart()
         Log.i("AppCore", "starting; data dir = ${dataDir.absolutePath}")
 
         accounts.load()
@@ -527,6 +531,22 @@ class AppCore(val dataDir: File) {
     /** Encrypted vault backup export (F3; TBBACKUP format, Android-compatible). */
     suspend fun exportBackup(dest: File, passphrase: String): Result<Unit> =
         runCatching { backups.exportTo(dest, passphrase) }
+
+    /** Builds the F5 diagnostics export (redacted logs and/or the performance
+     *  block, per [social.tbone.core.diagnostics.DiagnosticsOptions]). */
+    fun buildDiagnostics(
+        options: social.tbone.core.diagnostics.DiagnosticsOptions,
+    ): String {
+        val files = listOfNotNull(
+            Log.currentLogFile(),
+            Log.logDirectory()?.let { File(it, "t-bone-desktop.log.1") },
+        ).filter { it.isFile }
+        return social.tbone.core.diagnostics.DiagnosticsReport.buildFromFiles(
+            files = files,
+            options = options,
+            performance = startupMetrics.report(),
+        )
+    }
 
     /** Encrypted vault backup import (F3). Replaces the vault wholesale, then
      *  reloads the notes surfaces so the restored vault shows immediately. */

@@ -30,7 +30,7 @@ object SettingsCatalog {
         Section(RELAYS, "relays (nip-65)", "relay list add remove publish nip-65 write relays"),
         Section(NOTIFICATIONS, "notifications", "notification types reply reaction repost quote mention vote os desktop notify"),
         Section(ACCOUNT, "account", "signer local key nsecbunker amber active account remove pubkey"),
-        Section(DATA, "data", "backup export import passphrase wipe clear cache data folder logs storage"),
+        Section(DATA, "data", "backup export import passphrase wipe clear cache data folder logs storage diagnostics share crash performance"),
         Section(ABOUT, "about", "version build license credits open source"),
     )
 

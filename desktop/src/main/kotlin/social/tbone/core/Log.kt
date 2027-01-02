@@ -53,11 +53,28 @@ object Log {
     fun w(tag: String, msg: String, t: Throwable? = null) { write('W', tag, msg, t, true) }
     fun e(tag: String, msg: String, t: Throwable? = null) { write('E', tag, msg, t, true) }
 
+    /** The active log file, or null before [initFileLogging]. */
+    fun currentLogFile(): File? = logFile
+
+    /** The directory holding the active (and rotated) log files, if any. */
+    fun logDirectory(): File? = logFile?.parentFile
+
+    // F5 (G0.2): redact at the write site — relay paths, pubkey/id prefixes and
+    // absolute paths never reach the file (or stderr) in the first place.
+    // The export path redacts again; see LogRedactor.
     private fun write(level: Char, tag: String, msg: String, t: Throwable?, print: Boolean) {
-        val line = "${fmt.format(Date())} $level/$tag: $msg"
+        val safeMsg = LogRedactor.redact(msg)
+        val line = "${fmt.format(Date())} $level/$tag: $safeMsg"
+        val safeTrace = t?.let {
+            val sw = java.io.StringWriter()
+            it.printStackTrace(java.io.PrintWriter(sw))
+            LogRedactor.redact(sw.toString()).trimEnd()
+        }
         synchronized(lock) {
-            if (print) System.err.println(line)
-            t?.let { if (print) it.printStackTrace() }
+            if (print) {
+                System.err.println(line)
+                safeTrace?.let { System.err.println(it) }
+            }
             logFile?.let { f ->
                 runCatching {
                     // UTF-8 explicitly: FileWriter defaults to the platform charset,
@@ -73,7 +90,7 @@ object Log {
                         )
                     ).use { pw ->
                         pw.println(line)
-                        t?.printStackTrace(pw)
+                        safeTrace?.let { pw.println(it) }
                     }
                 }
             }

@@ -41,6 +41,7 @@ import social.tbone.core.settings.ThemeMode.LIGHT
 import social.tbone.core.settings.TorMode
 import social.tbone.desktop.app.AppCore
 import social.tbone.desktop.app.DesktopUx
+import social.tbone.desktop.app.DiagnosticsDialog
 import social.tbone.desktop.app.NotifKind
 import social.tbone.desktop.app.launchAction
 
@@ -88,6 +89,7 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
     var confirmWipe by remember { mutableStateOf(false) }
     var backupPass by remember { mutableStateOf("") }
     var settingsQuery by remember { mutableStateOf("") }
+    var showDiagnostics by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -98,6 +100,10 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
             message?.let { Text(it, style = Type.metaDim, color = colors.textDim) }
         }
         Rule()
+        // F5 diagnostics dialog (mounted here so section search-filtering can't hide it).
+        if (showDiagnostics) {
+            DiagnosticsDialog(app, onMessage = { message = it }) { showDiagnostics = false }
+        }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(18.dp)) {
 
             // ── Appearance ────────────────────────────────────────────────────
@@ -414,6 +420,8 @@ fun SettingsScreen(app: AppCore, onLock: () -> Unit) {
                 }
                 Spacer(Modifier.width(6.dp))
                 Text("${app.media.cacheSizeBytes() / 1024} KB on disk", style = Type.caption, color = colors.textMute)
+                Spacer(Modifier.width(12.dp))
+                BoneButton("share diagnostics…") { showDiagnostics = true }
                 Spacer(Modifier.width(12.dp))
                 BoneButton("open data folder") { DesktopUx.openInFileManager(app.dataDir) }
                 Spacer(Modifier.width(12.dp))

@@ -1,4 +1,4 @@
-# Parity and deviations: T-Bone Desktop vs. T-Bone v0.3.36 (upstream `9c350e3c`)
+# Parity and deviations: T-Bone Desktop vs. T-Bone 0.6.4 (upstream `08e73db`)
 
 This file exists because "parity" is a claim that has to be checkable. Below is what
 was ported directly, what was re-implemented because the Android mechanism does not
@@ -6,8 +6,11 @@ exist on a Linux desktop, and what is **not** implemented. Anything in the secon
 third groups is also surfaced in the app itself, in user-visible text, rather than
 left for the user to discover.
 
-Baseline: `9c350e3cc0b68818f62cb2360176d4f9957df981` (T-Bone v0.3.36). The upstream
-tree was not modified; it is used read-only as the reference implementation.
+Baseline: Android `toddsmith456/T-Bone-` at `08e73db` (Release 0.6.4, pinned by
+decision D1 in `PARITY-ROADMAP-0.6.4.md`). The port began against v0.3.36
+(`9c350e3c`) and was re-baselined to 0.6.4 during the foundations work; feature
+sequencing now lives in `DEPENDENCY-ROADMAP-0.6.4.md`. The upstream tree was
+not modified; it is used read-only as the reference implementation.
 
 ## Where the logic lives
 
@@ -23,7 +26,7 @@ change is in a comment at the change site.
 | NIP-44 v2 | `nostr/Nip44.kt` | `core/nostr/Nip44.kt` | Direct port |
 | Relay pool / NIP-42 | `nostr/relay/*` | `core/nostr/relay/*` | Direct port; OkHttp instead of OkHttp-on-Android |
 | Local signer | `signer/LocalKeySigner` (Keystore) | `core/signer/LocalKeySigner` (file key) | **Mechanism replaced** — see "Key storage" |
-| NsecBunker / NIP-46 | `signer/NsecBunkerSigner` | `core/signer/NsecBunkerSigner` | Direct port (needs network, not exercised by unit tests) |
+| NsecBunker / NIP-46 | `signer/NsecBunkerSigner` | `core/signer/NsecBunkerSigner` | Direct port; **live-verified against Amber Desktop** over public relays and its local `ws://127.0.0.1` relay (after the transport + NIP-44 fixes below); unit-tested against a fake bunker |
 | Notes (encrypted) | Room + `NotesCrypto` | `core/store/NotesStore` + SQLite JDBC | **Mechanism replaced**, same crypto shape |
 | Settings | DataStore<Preferences> | `core/settings/AppSettings` over a `prefs` table | Mechanism replaced, same keys/semantics |
 | Theme / palette | Compose `BonyColors` global mutable | `ui/Theme.kt` `ThemeColors` via CompositionLocal | Mechanism replaced; values identical |
@@ -31,6 +34,7 @@ change is in a comment at the change site.
 | OS notifications (F6) | FCM/UnifiedPush push | `core/platform/Notifier` — Linux `notify-send` while the app runs, nothing while closed | Mechanism replaced honestly: no push server, no background daemon. Live-only (post-EOSE, ≤2 min old) so history replay never spams; governed by a Settings toggle |
 | Link cleaning (F8) | `util/LinkCleaner` strips tracker query params (UTMs, fbclid/gclid/…) | `core/util/LinkCleaner` applied in `DesktopUx.openExternal` | Direct port at the single browser-open choke point; host/path/fragment untouched |
 | Settings completeness + search (F4) | `settings/search/*` catalog, `CachePreset`, `ClientTaggingSigner`, `confirm_external_links` | `core/settings/SettingsCatalog` + search field in `SettingsScreen`; `CachePreset` caps the on-disk media cache (35 MB–1.5 GB, oldest-evicted, LRU by mtime); `core/signer/ClientTaggingSigner` appends `["client","T-Bone"]` around both signers (never on PoW `nonce` events); confirm-links gate in `DesktopUx.openExternal` | Search is section filtering only — it never unlocks PIN-gated controls. The write-account-switcher style pref is deferred to the Phase-3 composer work (the desktop composer has no account-switcher control yet) |
+| Diagnostics + redaction (F5) | `logging/StartupMetrics`, `LogRepository` share dialog, `docs/privacy-diagnostics.md` (redaction recommended there, not yet applied upstream) | `core/diagnostics/StartupMetrics` + `DiagnosticsReport`; `core/LogRedactor` applied at log-write **and** export; Settings → "share diagnostics…" dialog with independent logs/crashes-only/performance toggles + time range | **Stronger than upstream, stated plainly:** redaction is enforced in code, not just advised in docs. Desktop has no separate crash-recorder file — WARN/ERROR lines in the rotating log are the crash section. Performance block is counts/timings only, pinned by test |
 
 ## Key storage (the biggest honest difference)
 
@@ -131,8 +135,9 @@ installs that use it, and the Settings screen names the backend in use.
 
 - **Encrypted DM history** is stored but the desktop UI has no conversation list yet;
   only the thread/notification surfaces that reference DMs.
-- **Relay list management** is read from the settings store; there is no editor UI for
-  adding/removing relays beyond the settings surface's preset list.
+- **Relay list management**: Settings can add/remove relays and publish the
+  NIP-65 list, but the full editor (read/write markers, import/export,
+  conflict handling, per-relay detail) is not built yet (goal G2.4).
 - **Zaps**: NIP-57 receipts are recognised and displayed as counts; there is no zap
   sending flow (no wallet integration), which matches upstream's read-only treatment
   but should be stated plainly.
@@ -146,8 +151,9 @@ installs that use it, and the Settings screen names the backend in use.
   `$TBONE_TOR_BIN`, `<data-dir>/tor/tor`, or PATH) behind a fail-closed kill
   switch — but no tor binary is packaged into the `.deb` yet (packaging phase),
   and there is no onion-only relay mode.
-- **Packaging** was validated for `.deb` on Debian-13-derived hosts; RPM/AppImage/MSI
-  are not built.
+- **Packaging**: CI builds `.deb` (x86_64 + arm64), `.rpm` and a portable tarball
+  per release tag. AppImage is not built; Windows/macOS targets are deliberately
+  absent (jpackage builds host-OS only); no tor binary is bundled yet (G9.2).
 - **Backup attachments/calendar**: encrypted backups import Android vaults fully
   for notes and folders, but attachment bytes and calendar events are validated,
   authenticated, then skipped and counted in the import summary (and the
