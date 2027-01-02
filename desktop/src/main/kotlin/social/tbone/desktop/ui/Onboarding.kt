@@ -37,9 +37,11 @@ import social.tbone.desktop.app.launchAction
  * First-run / identity screen — port of upstream's `OnboardingScreen`.
  *
  * Upstream offered three ways in: generate a local key, connect Amber (NIP-55),
- * or connect an nsecBunker (NIP-46). On desktop Amber is impossible, so it is
- * replaced by a fourth: **import an nsec**, which is how desktop Nostr clients
- * usually start. Generating a key shows the nsec exactly once with a copy action
+ * or connect an nsecBunker (NIP-46). On desktop there is no NIP-55, and Amber
+ * Desktop speaks NIP-46 — so there is deliberately no separate Amber card (it
+ * would do exactly what the nsecBunker card does); Amber Desktop users paste
+ * its bunker:// URI there. A fourth option, **import an nsec**, is how desktop
+ * Nostr clients usually start. Generating a key shows the nsec exactly once with a copy action
  * and a warning — the same "you will not see this again" contract, made explicit
  * because on desktop there is no Keystore to lean on.
  */
@@ -120,14 +122,9 @@ fun OnboardingScreen(app: AppCore) {
                         body = "Keep the private key in a remote signer. This app asks the " +
                             "bunker to sign over an encrypted relay channel; the key never comes here.",
                     ) { mode = Mode.BUNKER }
-                    Spacer(Modifier.height(10.dp))
-                    ChoiceCard(
-                        title = "AMBER DESKTOP (NIP-46)",
-                        body = "Amber also runs on this computer as a NIP-46 signer. Pick the " +
-                            "NSECBUNKER option above and paste the bunker:// URI from Amber " +
-                            "Desktop — your key stays in Amber. (NIP-55 is Amber's Android-only " +
-                            "app-to-app IPC; desktop Amber speaks NIP-46 instead.)",
-                    ) { mode = Mode.BUNKER }
+                    // Amber Desktop intentionally has no card here: it is a
+                    // NIP-46 bunker, so the NSECBUNKER option above is the
+                    // (identical) path — paste Amber Desktop's bunker:// URI.
                     error?.let {
                         Spacer(Modifier.height(12.dp))
                         Text(it, style = Type.metaDim, color = colors.danger)
@@ -246,7 +243,7 @@ fun OnboardingScreen(app: AppCore) {
             Rule()
             Spacer(Modifier.height(10.dp))
             Text(
-                "MIT licensed · upstream T-Bone v0.3.36 · no telemetry of any kind",
+                "MIT licensed · tracks upstream T-Bone 0.6.4 · no telemetry of any kind",
                 style = Type.caption, color = colors.textMute,
             )
         }
