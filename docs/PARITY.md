@@ -116,6 +116,15 @@ installs that use it, and the Settings screen names the backend in use.
    died at startup (`NoClassDefFoundError: java/sql/DriverManager`) while the dev
    build-tree run worked fine. Fixed by pinning the JDK module set — this one is worth
    flagging because it only ever appears in the packaged artifact.
+10. **NIP-44 key derivation deviated from spec.** The conversation key ran a full
+    HKDF where the spec uses HKDF-Extract only, and the message keys used the
+    nonce as HKDF salt with `info="nip44-v2"` where the spec uses HKDF-Expand
+    with the nonce as info. Self-consistent — our own encrypt/decrypt
+    round-tripped — so it only surfaced against other implementations: Amber
+    Desktop (Quartz) logged "Decryption failed" for our NIP-46 connect requests,
+    and DM interop with spec-compliant clients was likewise broken. Fixed to
+    match spec/upstream and covered by known-answer vectors from an independent
+    implementation (`Nip44Test`).
 
 ## Known gaps (not fixed, listed so they are not mistaken for working)
 

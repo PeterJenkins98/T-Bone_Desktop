@@ -1,9 +1,7 @@
 package social.tbone.core.nostr
 
 import org.bouncycastle.asn1.sec.SECNamedCurves
-import org.bouncycastle.crypto.generators.HKDFBytesGenerator
 import org.bouncycastle.crypto.params.ECDomainParameters
-import org.bouncycastle.crypto.params.HKDFParameters
 import org.bouncycastle.crypto.engines.ChaCha7539Engine
 import org.bouncycastle.crypto.params.KeyParameter
 import org.bouncycastle.crypto.params.ParametersWithIV
@@ -61,10 +59,12 @@ object Nip44 {
             ?: throw IllegalArgumentException("Invalid x-only pubkey")
         val sharedPoint = P.multiply(BigInteger(1, privkey)).normalize()
         val sharedX = sharedPoint.affineXCoord.encoded // 32 bytes
-        // conversation_key = HKDF-SHA256(ikm=sharedX, salt="nip44-v2", info="")
-        val hkdf = HKDFBytesGenerator(org.bouncycastle.crypto.digests.SHA256Digest())
-        hkdf.init(HKDFParameters(sharedX, "nip44-v2".toByteArray(), ByteArray(0)))
-        return ByteArray(32).also { hkdf.generateBytes(it, 0, 32) }
+        // conversation_key = HKDF-Extract(salt="nip44-v2", IKM=sharedX).
+        // NIP-44 uses the extract result directly; it does not perform an
+        // additional HKDF-Expand step for the conversation key. (The desktop
+        // port originally ran a full HKDF here, producing keys no other
+        // NIP-44 client could decrypt — caught by a live Amber Desktop test.)
+        return hmacSha256("nip44-v2".toByteArray(), sharedX)
     }
 
     private fun encrypt(plaintext: ByteArray, conversationKey: ByteArray, nonce: ByteArray): String {
@@ -99,13 +99,19 @@ object Nip44 {
     )
 
     private fun messageKeys(conversationKey: ByteArray, nonce: ByteArray): MessageKeys {
-        val hkdf = HKDFBytesGenerator(org.bouncycastle.crypto.digests.SHA256Digest())
-        hkdf.init(HKDFParameters(conversationKey, nonce, "nip44-v2".toByteArray()))
-        val output = ByteArray(76).also { hkdf.generateBytes(it, 0, 76) }
+        require(conversationKey.size == 32 && nonce.size == 32) { "NIP-44 keys and nonce must be 32 bytes" }
+        // RFC 5869 expand as specified by NIP-44:
+        // T1 = HMAC(key, nonce || 1), T2 = HMAC(key, T1 || nonce || 2),
+        // T3 = HMAC(key, T2 || nonce || 3). Do not use nonce as HKDF salt or
+        // add an info string; that produces ciphertexts other NIP-44 clients
+        // cannot decrypt. (The desktop port originally did exactly that.)
+        val round1 = hmacSha256(conversationKey, nonce + byteArrayOf(1))
+        val round2 = hmacSha256(conversationKey, round1 + nonce + byteArrayOf(2))
+        val round3 = hmacSha256(conversationKey, round2 + nonce + byteArrayOf(3))
         return MessageKeys(
-            chachaKey = output.sliceArray(0..31),
-            chachaNonce = output.sliceArray(32..43),
-            hmacKey = output.sliceArray(44..75),
+            chachaKey = round1,
+            chachaNonce = round2.copyOfRange(0, 12),
+            hmacKey = round2.copyOfRange(12, 32) + round3.copyOfRange(0, 12),
         )
     }
 
