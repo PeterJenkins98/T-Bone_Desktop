@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "social.tbone"
-version = "0.5.1"
+version = "0.5.2"
 
 // Single source for the package version: jpackage filenames must track the
 // project version (a hardcoded packageVersion once shipped 0.4.0-named
